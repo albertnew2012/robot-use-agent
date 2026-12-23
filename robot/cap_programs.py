@@ -60,7 +60,7 @@ def _grasp(robot, name, allow=None):
         robot.home()
     far = robot._on_sim(lambda: float(np.linalg.norm(
         world.position(name)[:2] - world.base())))
-    tried, tilts = [], [0.45, 0.8, 0.0] if far > 0.76 else [0.0, 0.45, 0.8]
+    tried, tilts = [], [0.45, 0.8, 0.0] if far > 0.8 else [0.0, 0.45, 0.8]
     for tilt in tilts:  # straight down where possible; leaning outwards to reach far away
         missed_pose = []
         for _ in range(2):
@@ -103,6 +103,7 @@ def _grasp(robot, name, allow=None):
                 return reach
             robot.set_gripper(False)
             robot.home()
+            robot._on_sim(world.look)  # it may have moved
     spot = _where(robot, name)
     close = [n for n, p in _objects(robot, [name]).items() if np.linalg.norm(p - spot) < 0.1]
     raise Failed("could not grasp %s%s" % (name, "; in the way may be " + ", ".join(close) if close else ""))

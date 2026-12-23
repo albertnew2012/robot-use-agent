@@ -219,7 +219,8 @@ class CameraWorld:
         if self.table is None:
             level, count = np.unique(np.round(p[:, 2] / 0.004).astype(int), return_counts=True)
             self.table = float(level[count.argmax()] * 0.004)
-        self.scene = p[p[:, 2] > self.table + 0.012]
+        # Nothing on these tables is taller than 25 cm; higher up are only remains of the arm.
+        self.scene = p[(p[:, 2] > self.table + 0.012) & (p[:, 2] < self.table + 0.25)]
 
     # ---- what the programs ask ----
     def names(self):
