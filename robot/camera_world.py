@@ -14,6 +14,8 @@ from scipy.spatial import cKDTree
 import perception
 from libero_world import LiberoWorld
 
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
 
 def _turn(axis, angle):
     q = np.append(np.asarray(axis, dtype=float) * math.sin(angle / 2), math.cos(angle / 2))
@@ -318,12 +320,32 @@ class CameraWorld:
             labels.append((n, int(x.min()), int(y.min()), colour))
         im = Image.fromarray(im)
         d = ImageDraw.Draw(im)
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+        font = ImageFont.truetype(FONT, 20)
         for n, x, y, colour in labels:
             box = d.textbbox((x, max(0, y - 26)), n, font=font)
             d.rectangle([box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2], fill=(0, 0, 0))
             d.text((x, max(0, y - 26)), n, font=font, fill=colour)
         return np.asarray(im.resize((size, size), Image.LANCZOS))
+
+    def close_ups(self, size=230, most=9):
+        """Every thing cut out of the pictures that show it largest, side by side with its name: to read labels."""
+        shown = [n for n, t in self.things.items() if not t["furniture"] and not t["lost"] and t["seen"]
+                 and "handle" not in t["label"]][:most]
+        if not shown or not self.pictures:
+            return None
+        sheet = Image.new("RGB", (size * len(shown), 3 * size + 24))
+        d, font = ImageDraw.Draw(sheet), ImageFont.truetype(FONT, 16)
+        for i, n in enumerate(shown):
+            d.text((size * i + 6, 3), n, font=font, fill=(255, 255, 255))
+            best = sorted(self.things[n]["seen"].items(), key=lambda s: -s[1].sum())[:3]
+            for k, (camera, mask) in enumerate(best):
+                rows, columns = np.where(mask)
+                box = (columns.min() - 8, rows.min() - 8, columns.max() + 8, rows.max() + 8)
+                cut = Image.fromarray(self.pictures[camera]).crop([int(v) for v in box])
+                scale = (size - 6) / max(cut.size)
+                cut = cut.resize([max(1, int(v * scale)) for v in cut.size], Image.LANCZOS)
+                sheet.paste(cut, (size * i + 3, 24 + size * k + 3))
+        return np.asarray(sheet)
 
     def mark_place(self, name, x, y, camera="birdview"):
         """Name the flat place at a point of the picture from above (0 to 1000 from left and from top)."""

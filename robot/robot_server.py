@@ -317,6 +317,8 @@ class Robot:
         if not hasattr(self.world, "marked"):
             return {"error": "not needed: objects are already known by name, see scene"}
         words = [str(t).lower().strip().replace("_", " ") for t in things]
+        if any("drawer" in w or "cabinet" in w for w in words):  # drawers are known by their handles
+            words = [w for w in words if "drawer" not in w] + ["drawer handle"]
         self._on_sim(lambda: self.world.look(words))
         unknown = "nothing goes by this word; it may be among the objects under another name"
         found = {w: ["%s (%d%% sure)" % (n, round(100 * s)) for s, n in sorted(
@@ -333,6 +335,14 @@ class Robot:
             Image.fromarray(self._on_sim(lambda: self.world.marked(camera))).save(buf, "PNG")
             out[title] = base64.b64encode(buf.getvalue()).decode()
         return out
+
+    def close_ups(self):
+        sheet = self._on_sim(self.world.close_ups) if hasattr(self.world, "close_ups") else None
+        if sheet is None:
+            return {}
+        buf = io.BytesIO()
+        Image.fromarray(sheet).save(buf, "PNG")
+        return {"picture": base64.b64encode(buf.getvalue()).decode()}
 
     def clear_view(self):
         """Swing the arm aside, take the pictures, and come back."""
@@ -450,7 +460,7 @@ class Robot:
 
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved"}
-AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
+AGENT_METHODS = {"task", "status", "images", "close_ups", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
                  "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs"}
 
@@ -482,7 +492,7 @@ def serve(robot, port):
                 method, args = body["method"], body.get("args", {})
                 if method not in AGENT_METHODS | {"disturb"}:
                     return self._send(404, {"error": "unknown method"})
-                if method not in ("images", "status", "watch", "scene", "marked"):
+                if method not in ("images", "status", "watch", "scene", "marked", "close_ups"):
                     robot._log({"call": method, "args": args})
                 if method in PROGRAMS and not robot.policy_tried:
                     return self._send(200, {"error": "the policy has not tried yet; start it with wam_act first"})

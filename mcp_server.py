@@ -62,8 +62,12 @@ def look_for(things: list[str]) -> list:
     """Find things with the cameras, by short plain descriptions of what they look like: "stove burner", "drawer handle",
     "organizer". Common things (bottle, can, box, bowl, plate, mug, basket, coffee pot, book) are always searched.
     Similar things get numbers, such as bottle_1 and bottle_2. Returns their measured positions and
-    the picture with names drawn on, so that you can tell which is which. Names stay the same in later looks."""
-    return scene_with_marks(call("look", things=things))
+    the picture with names drawn on, and close-ups with their names above: read the labels there to tell which is which,
+    a name like can_1 only describes the shape. Names stay the same in later looks."""
+    out = scene_with_marks(call("look", things=things))
+    for data in call("close_ups").values():
+        out += ["close-ups, one column per thing", Image(data=base64.b64decode(data), format="png")]
+    return out
 
 
 @mcp.tool()
@@ -119,7 +123,9 @@ def watch(seconds: float = 4) -> list:
 def stop_wam() -> list:
     """Stop the policy now. The robot then stays still for as long as you need. Costs nothing: the policy has no
     memory, so wam_act with the same sentence carries on from here. Returns camera images."""
-    return [json.dumps(call("stop_wam"))] + pictures()
+    hint = "Next: check_scene, then the recover skill. If nothing has moved or fallen yet, that is move_home and wam_act " \
+           "with the task sentence once more; programs come after that."
+    return [json.dumps(dict(call("stop_wam"), hint=hint))] + pictures()
 
 
 def program(method: str, **args) -> list:
