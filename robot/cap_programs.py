@@ -163,13 +163,21 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
     under = robot._on_sim(lambda: world.points(name)[:, 2].min())
     down = here[2] - (under - floor) + 0.004
     _go(robot, (here[0], here[1], down))
-    if along is not None and _eef(robot)[2] > down + 0.02:  # caught on an edge: lift a little, shift, try again
+
+    def in_the_opening():
+        """Already below the rim: only the fingers are in the way, and letting go drops it in."""
+        walls = world.cloud([n for n in _names(robot) if n != name], 0.01)
+        near = walls[np.linalg.norm(walls[:, :2] - [x, y], axis=1) < 0.09]
+        return len(near) and np.percentile(near[:, 2], 95) - world.points(name)[:, 2].min() > 0.03
+
+    if along is not None and _eef(robot)[2] > down + 0.02 and not robot._on_sim(in_the_opening):
+        # Caught on an edge: lift a little, shift, try again.
         across = np.array([-math.sin(along), math.cos(along)])
         for shift in (0.006, -0.006, 0.012, -0.012, 0.018, -0.018):
             x1, y1 = here[:2] + across * shift
             _go(robot, (x1, y1, max(_eef(robot)[2] + 0.025, down + 0.09)))
             _go(robot, (x1, y1, down))
-            if _eef(robot)[2] < down + 0.02:
+            if _eef(robot)[2] < down + 0.02 or robot._on_sim(in_the_opening):
                 break
         robot._log({"caught": name, "shift": shift, "above_floor": round(float(_eef(robot)[2] - down), 3)})
     robot.set_gripper(False)
