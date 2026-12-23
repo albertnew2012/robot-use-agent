@@ -1,0 +1,429 @@
+"""Owns the simulator. One thread does all stepping, so the policy and primitives never fight.
+
+    python robot/robot_server.py --world mock
+    python robot/robot_server.py --world libero --suite libero_goal --task-id 0
+
+Python 3.8 compatible and standard library only (apart from the world you load).
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import collections
+import io
+import json
+import pathlib
+import queue
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+from PIL import Image
+
+import cap_programs
+
+
+class Robot:
+    def __init__(self, make_world, hz, run_dir, oracle=True):
+        self.make_world, self.hz, self.oracle = make_world, hz, oracle
+        self.commands = queue.Queue()
+        self.changed = threading.Condition()
+        self.job = None  # the current or most recent motion
+        self.events = []  # things worth waking the agent for
+        self.policy_tried = False
+        self.seen = 0  # how many of them the agent has been told about
+        self.success_now = self.success_ever = False
+        self.steps = 0
+        self.run_dir = run_dir
+        self.ready = threading.Event()
+        self.error = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    # ---- everything below _run happens on the simulator thread ----
+    def _run(self):
+        try:
+            self.world = self.make_world()
+            self.policy = None
+        except Exception as e:
+            self.error = repr(e)
+            self.ready.set()
+            raise
+        self.ready.set()
+        self.grip = -1.0
+        while True:
+            start = time.time()
+            running = self.job is not None and self.job["state"] == "running"
+            try:
+                fn, reply = self.commands.get(block=not running)
+                try:
+                    reply.put((True, fn()))
+                except Exception as e:
+                    reply.put((False, repr(e)))
+                continue
+            except queue.Empty:
+                pass
+            try:
+                self._tick()
+            except Exception as e:
+                self._finish("error: " + repr(e))
+            time.sleep(max(0.0, 1.0 / self.hz - (time.time() - start)))
+
+    def _tick(self):
+        job, world = self.job, self.world
+        if job["kind"] == "joints":
+            goal, now = np.array(job["joints"]), world.joints()
+            if np.abs(goal - now).max() < 0.02:
+                return self._finish("reached")
+            # Lead the arm by a bounded amount, so that it moves at up to about 1 rad/s.
+            job["lead"] = job.get("lead", now) + np.clip(goal - job.get("lead", now), -0.05, 0.05)
+            action = np.append(np.zeros(6), self.grip)
+        elif job["kind"] == "policy":
+            action = np.asarray(self.policy.action(job["prompt"]), dtype=float)
+        else:
+            action = np.zeros(7)
+            if job["kind"] == "move":
+                error = np.array(job["target"]) - world.observe()["eef_position"]
+                turn = world.turn_to(job["quat"]) if "quat" in job else np.zeros(3)
+                if np.linalg.norm(error) < job.get("within", 0.01) and np.linalg.norm(turn) < 0.05:
+                    return self._finish("reached")
+                action[:3] = np.clip(error / world.pos_scale, -1, 1)
+                action[3:6] = np.clip(turn / world.rot_scale, -1, 1)
+                # Pushing against something: no progress for a second. Waiting longer changes nothing.
+                left = np.linalg.norm(error) + 0.2 * np.linalg.norm(turn)
+                job["best"], job["since"] = (left, 0) if left < job.get("best", 9) - 0.003 else (job["best"], job["since"] + 1)
+                if job["since"] >= self.hz:
+                    return self._finish("blocked")
+            action[6] = job.get("grip", self.grip)
+        if job["kind"] == "joints":
+            world.step_joints(job["lead"])
+        else:
+            world.step(action)
+        self.grip = float(action[6])
+        self.steps += 1
+        job["steps"] += 1
+        self._monitor(job)
+        if self.steps % 2 == 0:
+            for name, frame in world.render().items():
+                Image.fromarray(frame).save(self.run_dir / ("%06d_%s.jpg" % (self.steps, name)))
+        if job["steps"] >= job["max_steps"]:
+            self._finish("finished" if job["kind"] == "gripper" else "timeout")
+
+    def _monitor(self, job):
+        obs = self.world.observe()
+        success = self.world.success()
+        self.success_now = success
+        self.success_ever = self.success_ever or success
+        job["history"].append(obs["eef_position"] + [obs["gripper_width"]])
+        if job["kind"] != "policy":
+            return
+        h = job["history"]
+        if len(h) == h.maxlen and "stalled" not in job["flags"]:
+            if np.ptp(np.array(h), axis=0).max() < 0.008:
+                job["flags"].add("stalled")
+                self._event("stalled: the arm has not moved for 3 s")
+        closed = self.grip > 0
+        empty = closed and obs["gripper_width"] < self.world.empty_width
+        job["empty_steps"] = job["empty_steps"] + 1 if empty else 0
+        # Fingers need about 10 steps to close, so 20 closed steps that are not empty mean a real hold.
+        job["held_steps"] = 0 if not closed else job["held_steps"] + (not empty)
+        if job["empty_steps"] == 10:
+            if job["held_steps"] >= 20:
+                self._event("DROPPED: the gripper was holding something and is now closed on nothing")
+            else:
+                self._event("MISSED: the gripper closed on nothing")
+
+    def _event(self, text):
+        with self.changed:
+            self.events.append({"step": self.steps, "text": text})
+            self._log({"event": text})
+            self.changed.notify_all()
+
+    def _finish(self, reason):
+        job = self.job
+        if not job or job["state"] != "running":
+            return
+        job.update(state="ended", reason=reason)
+        text = "%s %d ended: %s" % (job["kind"], job["id"], reason)
+        # Only endings the agent did not cause (or already gets as a return value) wake watch.
+        if job["kind"] == "policy" and (reason == "timeout" or reason.startswith("error")):
+            self._event(text)
+        else:
+            with self.changed:
+                self._log({"event": text})
+                self.changed.notify_all()
+
+    def _start(self, kind, seconds, **extra):
+        self._finish("preempted by " + kind)
+        number = self.job["id"] + 1 if self.job else 1
+        self.job = dict(
+            id=number, kind=kind, state="running", reason=None, steps=0,
+            max_steps=max(1, int(seconds * self.hz)), history=collections.deque(maxlen=int(3 * self.hz)),
+            flags=set(), empty_steps=0, held_steps=0, **extra
+        )
+        return number
+
+    def _on_sim(self, fn):
+        if threading.current_thread() is self.thread:  # already there: waiting for ourselves would never end
+            return fn()
+        reply = queue.Queue()
+        self.commands.put((fn, reply))
+        ok, value = reply.get()
+        if not ok:
+            raise RuntimeError(value)
+        return value
+
+    def _log(self, record):
+        with open(self.run_dir / "events.jsonl", "a") as f:
+            f.write(json.dumps(dict(record, t=round(time.time(), 2), step=self.steps)) + "\n")
+
+    # ---- called from HTTP threads ----
+    def status(self):
+        def read():
+            job = self.job
+            motion = None
+            if job:
+                motion = {k: job.get(k) for k in ("id", "kind", "state", "reason", "prompt", "target")}
+                motion["seconds_run"] = round(job["steps"] / self.hz, 1)
+            return dict(self.world.observe(), motion=motion, sim_time=round(self.steps / self.hz, 1))
+
+        return self._on_sim(read)
+
+    def task(self):
+        return {"task": self.world.task, "object_localisation": "simulator ground truth" if self.oracle else "off"}
+
+    def images(self):
+        def read():
+            out = {}
+            for name, frame in self.world.render().items():
+                buf = io.BytesIO()
+                Image.fromarray(frame).save(buf, "PNG")
+                out[name] = base64.b64encode(buf.getvalue()).decode()
+            return out
+
+        return self._on_sim(read)
+
+    def locate(self, name):
+        if not self.oracle:
+            return {"error": "object localisation is switched off for this run"}
+
+        def read():
+            pos, names = self.world.locate(name)
+            if pos is None:  # accept a shorter name when only one object fits it
+                fits = [n for n in names if name.lower().strip().replace(" ", "_") in n]
+                fits = [n for n in fits if not n.endswith("_region")] or fits
+                if len(fits) == 1:
+                    return {"name": fits[0], "position": self.world.locate(fits[0])[0]}
+                return {"error": "no single object has that name", "known_objects": names}
+            return {"name": name, "position": pos}
+
+        return self._on_sim(read)
+
+    def wam_act(self, prompt, max_seconds=30.0):
+        def start():
+            if self.policy is None:
+                self.policy = self.world.make_policy()
+            self.policy.reset()
+            self.policy_tried = True
+            self.seen = len(self.events)  # alerts about an earlier motion are not news about this one
+            return self._start("policy", min(float(max_seconds), 90.0), prompt=str(prompt))
+
+        return {"started": self._on_sim(start), "note": "running in the background; use watch"}
+
+    def stop_wam(self):
+        def stop():
+            if self.job and self.job["kind"] == "policy" and self.job["state"] == "running":
+                self._finish("stopped")
+                return True
+            return False
+
+        stopped = self._on_sim(stop)
+        with self.changed:
+            new, self.seen = self.events[self.seen:], len(self.events)
+        return dict(stopped=stopped, new_events=new, **self.status())
+
+    def watch(self, seconds=5.0):
+        """Block until something happens or the time is up, then report."""
+        with self.changed:
+            seen = self.seen
+            running = self.job is not None and self.job["state"] == "running"
+            if running and len(self.events) == seen:
+                self.changed.wait(timeout=min(max(float(seconds), 0.0), 20.0))
+            new, self.seen = self.events[seen:], len(self.events)
+        return dict(new_events=new, **self.status())
+
+    def _primitive(self, kind, seconds, **extra):
+        number = self._on_sim(lambda: self._start(kind, seconds, **extra))
+        with self.changed:
+            while self.job["id"] == number and self.job["state"] == "running":
+                self.changed.wait(timeout=0.5)
+        return self.status()
+
+    def move_to_pose(self, x, y, z):
+        target = np.array([x, y, z], dtype=float)
+        if not np.all(np.isfinite(target)) or np.any(target < self.world.low) or np.any(target > self.world.high):
+            return {"error": "target outside workspace", "low": self.world.low.tolist(), "high": self.world.high.tolist()}
+        return self._primitive("move", 15.0, target=target.tolist())
+
+    def scene(self):
+        if not self.oracle:
+            return {"error": "object localisation is switched off for this run"}
+        if not hasattr(self.world, "describe"):
+            return {"error": "not available in this world; use locate"}
+        return self._on_sim(self.world.describe)
+
+    def home(self):
+        """Bring the arm back to its starting posture, joint by joint. Whatever it holds stays held."""
+        if self.world.start_joints is None:
+            return self.move_to_pose(*self.world.start_position)
+        x, y, z = self.status()["eef_position"]
+        self._primitive("move", 4.0, target=[x, y, max(z, float(self.world.start_position[2]))])  # up first
+        return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist())
+
+    def approach(self, name):
+        """Open, go to travel height, straighten the gripper and stop above an object. A drawer is approached from
+        the front, at its handle."""
+        if hasattr(self.world, "drawers") and cap_programs._drawer(self, name)[0]:
+            return cap_programs.face_drawer(self, name)
+        found = self.locate(name)
+        if "error" in found:
+            return found
+        height = self.world.start_position[2]
+        self.set_gripper(False)
+        here = self.status()["eef_position"]
+        quat = self.world.start_quat
+        self._primitive("move", 15.0, target=[here[0], here[1], float(height)], quat=quat)
+        x, y, z = self.locate(found["name"])["position"]  # again: it may have been settling
+        report = self._primitive("move", 15.0, target=[x, y, float(height)], quat=quat)
+        return dict(above=found["name"], object_position=[x, y, z], **report)
+
+    def pick_and_place(self, name, target):
+        if not hasattr(self.world, "grasp_plans"):
+            return {"error": "not available in this world"}
+        return cap_programs.pick_and_place(self, name, target)
+
+    def objects(self):
+        return self._on_sim(self.world.names)
+
+    def lean_degrees(self, name):
+        return round(float(np.degrees(self._on_sim(lambda: self.world.lean(name))[1])))
+
+    def stand_up(self, name):
+        if not hasattr(self.world, "grasp_plans"):
+            return {"error": "not available in this world"}
+        return cap_programs.stand_up(self, name)
+
+    def open_drawer(self, name):
+        if not hasattr(self.world, "drawers"):
+            return {"error": "not available in this world"}
+        return cap_programs.open_drawer(self, name)
+
+    def close_drawer(self, name):
+        if not hasattr(self.world, "drawers"):
+            return {"error": "not available in this world"}
+        return cap_programs.close_drawer(self, name)
+
+    def set_gripper(self, closed):
+        return self._primitive("gripper", 1.0, grip=1.0 if closed else -1.0)
+
+    def disturb(self, name):  # for you, not the agent: nudge an object mid-run
+        return {"moved": self._on_sim(lambda: self.world.disturb(name))}
+
+
+# Programs repair what the policy got wrong, so it has to have tried first.
+PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer"}
+AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "set_gripper",
+                 "home", "scene", "approach", "pick_and_place", "stand_up",
+                 "open_drawer", "close_drawer"}
+
+
+def serve(robot, port):
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code, body):
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):  # ground truth for scoring a run; deliberately not an agent tool
+            if self.path != "/eval":
+                return self._send(404, {})
+            rest = getattr(robot.world, "at_rest", robot.world.success)
+            self._send(200, {"success_now": robot.success_now, "success_ever": robot.success_ever,
+                             "success_at_rest": bool(robot._on_sim(rest)),
+                             "sim_seconds": round(robot.steps / robot.hz, 1), "log": str(robot.run_dir)})
+
+        def do_POST(self):
+            # Insisting on JSON stops a web page in your browser from driving the robot.
+            if self.headers.get("Content-Type") != "application/json":
+                return self._send(415, {"error": "send application/json"})
+            try:
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                method, args = body["method"], body.get("args", {})
+                if method not in AGENT_METHODS | {"disturb"}:
+                    return self._send(404, {"error": "unknown method"})
+                if method not in ("images", "status", "watch", "scene"):
+                    robot._log({"call": method, "args": args})
+                if method in PROGRAMS and not robot.policy_tried:
+                    return self._send(200, {"error": "the policy has not tried yet; start it with wam_act first"})
+                self._send(200, getattr(robot, method)(**args))
+            except Exception as e:
+                self._send(500, {"error": repr(e)})
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--world", choices=["mock", "libero"], default="mock")
+    ap.add_argument("--port", type=int, default=8900)
+    ap.add_argument("--hz", type=float, default=None, help="lower it to give a slow agent more time")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--slips", type=int, default=1, help="mock only: how many grasps fail")
+    ap.add_argument("--suite", default="libero_goal")
+    ap.add_argument("--task-id", type=int, default=0)
+    ap.add_argument("--episode", type=int, default=0)
+    ap.add_argument("--policy-port", type=int, default=8000)
+    ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
+    ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
+    ap.add_argument("--case", default=None, help="libero only: a recorded failure from robot/cases.json")
+    ap.add_argument("--task", default=None, help="libero only: word the task differently")
+    args = ap.parse_args()
+    if args.case:
+        cases = json.loads((pathlib.Path(__file__).parent / "cases.json").read_text())
+        if args.case not in cases:
+            ap.error("unknown case; choose from: " + ", ".join(cases))
+        case = cases[args.case]
+        args.world, args.suite, args.task_id = "libero", case["suite"], case["task_id"]
+        args.episode, args.resets = case["episode"], case["resets"]
+        args.task = args.task or case.get("task")
+
+    if args.world == "mock":
+        from mock_world import MockWorld as World
+
+        def make():
+            return World(seed=args.seed, slips=args.slips)
+    else:
+        from libero_world import LiberoWorld as World
+
+        def make():
+            return World(args.suite, args.task_id, args.episode, args.resets, sentence=args.task, port=args.policy_port)
+
+    run_dir = pathlib.Path("runs") / (time.strftime("%Y%m%d-%H%M%S") + "-%d" % args.port)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle)
+    robot.ready.wait()
+    if robot.error:
+        raise SystemExit("could not start the world: " + robot.error)
+    print("robot server on http://127.0.0.1:%d  log: %s" % (args.port, run_dir), flush=True)
+    serve(robot, args.port)
+
+
+if __name__ == "__main__":
+    main()

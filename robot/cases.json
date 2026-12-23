@@ -1,0 +1,10 @@
+{
+  "ketchup": {"suite": "libero_object", "task_id": 4, "episode": 1, "resets": 2},
+  "ramekin": {"suite": "libero_spatial", "task_id": 5, "episode": 0, "resets": 1},
+  "drawer": {"suite": "libero_goal", "task_id": 0, "episode": 1, "resets": 2},
+  "book": {"suite": "libero_10", "task_id": 5, "episode": 5, "resets": 6},
+  "moka": {"suite": "libero_10", "task_id": 8, "episode": 4, "resets": 5},
+  "words-drawer": {"suite": "libero_goal", "task_id": 0, "episode": 6, "resets": 7, "task": "pull the middle drawer of the cabinet open"},
+  "words-bowl-cabinet": {"suite": "libero_goal", "task_id": 4, "episode": 2, "resets": 3, "task": "place the bowl on the cabinet's top"},
+  "words-plate": {"suite": "libero_goal", "task_id": 5, "episode": 5, "resets": 6, "task": "slide the plate to the front of the stove"}
+}
