@@ -13,6 +13,7 @@ what an agent can do from those, so do not read the server code or its logs.
    which one the task means, for everything the task names, not only for things that look alike.
    Do this before the policy moves anything: later looks are compared with this first one.
 2. **Reason**: what must be true at the end, in terms of `check_scene`? Which object, on or in what?
+   Left, right, front and back in the task are meant as seen in the picture from the front, not from the robot.
 3. **Act**: `wam_act` with the task sentence, word for word. The policy always goes first; programs are for repairs.
 4. **Watch**: `watch` in spells of 3 to 5 seconds while it runs. Look at the images every time.
    `changes_since_first_look` in `check_scene` is the quickest way to see what went wrong.
@@ -20,6 +21,9 @@ what an agent can do from those, so do not read the server code or its logs.
    moved, or about 10 seconds have passed, `stop_wam`, then `check_scene` and compare with the goal. Finished only
    when it matches. If all is well but not done yet, `wam_act` with the same sentence carries on: stopping costs
    nothing, because the policy has no memory. Never think or measure while it is still moving.
+6. **Before you say it is done**: open the gripper if it still holds something, `move_home`, then `check_scene` once more.
+   Done means: everything the task names is seen now, let go of, upright, and near the middle of its target, not on the
+   edge (compare the two positions: 3 cm is too far for a plate or a burner). "Not seen" is never proof of success.
 
 ## Intervening
 **Stop first, think second.** The policy has no memory: it does not know that it dropped something, and it

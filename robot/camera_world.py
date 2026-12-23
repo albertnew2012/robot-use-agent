@@ -509,7 +509,8 @@ class CameraWorld:
             out[n] = dict(position=self.position(n).round(3).tolist(), leans_degrees=int(round(math.degrees(self.lean(n)[1]))),
                           on_or_in=spots or ["table or other surface"])
             if self.things[n]["lost"]:
-                out[n]["note"] = "not seen now; this is where it was last seen"
+                out[n]["on_or_in"] = ["unknown: not seen now"]
+                out[n]["note"] = "last seen at this position, on or in: " + ", ".join(spots or ["table or other surface"])
             if self.hold and self.hold[0] == n:
                 out[n]["on_or_in"] = ["held by the gripper"]
         drawers = {n: "%d%% open" % round(100 * d["open"]) for n, d in self.drawers().items()}

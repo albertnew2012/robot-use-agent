@@ -4,6 +4,7 @@ Start `python robot/robot_server.py --world mock` first. This is a plumbing test
 """
 import asyncio
 import json
+import os
 import pathlib
 import sys
 import urllib.request
@@ -14,7 +15,8 @@ HERE = pathlib.Path(__file__).parent
 
 
 async def main():
-    params = StdioServerParameters(command=sys.executable, args=[str(HERE / "mcp_server.py")])
+    params = StdioServerParameters(command=sys.executable, args=[str(HERE / "mcp_server.py")],
+                                   env={k: os.environ[k] for k in ("ROBOT_URL", "PATH") if k in os.environ})
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         print("tools:", [t.name for t in (await session.list_tools()).tools])
@@ -54,7 +56,7 @@ async def main():
                 await tool("set_gripper", closed=False)
                 here = (await tool("get_robot_state"))["eef_position"]
                 await tool("move_to_pose", x=here[0], y=here[1], z=0.18)
-    print("ground truth:", urllib.request.urlopen("http://127.0.0.1:8900/eval").read().decode())
+    print("ground truth:", urllib.request.urlopen(os.environ.get("ROBOT_URL", "http://127.0.0.1:8900") + "/eval").read().decode())
 
 
 asyncio.run(main())

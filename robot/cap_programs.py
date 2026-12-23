@@ -263,6 +263,8 @@ def pick_and_place(robot, name, target):
             if new["leans_degrees"] - was["leans_degrees"] > 30 or math.dist(new["position"], was["position"]) > 0.05:
                 return "%s was put down, but %s was pushed away: it now is on %s and leans %d degrees" % (
                     name, n, ", ".join(new["on_or_in"]), new["leans_degrees"])
+        if "not seen" in now["on_or_in"][0]:
+            return "%s was let go at %s, but no camera sees it now: look at the pictures before you count it as done" % (name, target)
         if not any(spot.startswith(target) for spot in now["on_or_in"]):
             return "%s ended up on: %s, not on or in %s" % (name, ", ".join(now["on_or_in"]), target)
         inside = any(spot.endswith(("_contain_region", "_inside")) for spot in now["on_or_in"])  # in a basket it may lie as it likes

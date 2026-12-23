@@ -159,6 +159,48 @@ The first run of each of the first five cases came before the last fixes to the 
 - For `book`, "solved" means LIBERO's check was met during the run and the book stands in the right compartment at
   the end; LIBERO's own check is true only while the book is being lowered.
 
+### Results with cameras only (night to 23 December 2026)
+
+Now without the simulator's positions: SAM 3 finds the objects, cuRobo plans the long moves, Qwen 3.8 is the agent.
+One run per case, at most 10 minutes. The code was frozen before these runs (tags `frozen-1`, `frozen-2`).
+
+| Cases | Policy alone | With the agent | By LIBERO's rule | Said "done" wrongly | Median time when solved |
+|---|---|---|---|---|---|
+| 20 failures of GR00T N1.7, long tasks | 0 of 20 | 6 of 20 | 9 of 20 | 6 | 348 s |
+| 16 failures of pi0.5, all kinds | 0 of 16 | 7 of 16 | 9 of 16 | 4 | 205 s |
+| 12 cases that pi0.5 solves alone | 12 of 12 | 11 of 12 | 12 of 12 | 1 | 90 s |
+
+"With the agent" asks that the goal still holds at the end of the run. LIBERO itself stops at the first moment the goal
+is met, and "policy alone" was scored that way, so "LIBERO's rule" is the fair comparison. GR00T alone solves 177 of 200
+episodes of the ten long tasks; three of its 23 failures were used to improve the tools, the other 20 are in the table.
+
+How the 11 wrong "done" came about:
+
+| Why | Runs |
+|---|---|
+| on the right plate, but more than 3 cm from its middle, which LIBERO does not accept | `H1-g-t4-e14`, `P1-10-t4-e13` |
+| still in the gripper, or the hand still on it | `H1-g-t4-e7`, `P1-object-t0-e47`, `P1-spatial-t1-e48` |
+| lying on the edge of the plate | `P1-spatial-t3-e40` |
+| took the ketchup for tomato sauce | `H1-g-t0-e18` |
+| "right of the plate" taken from the robot's side instead of the picture's | `H1-g-t6-e3` |
+| `check_scene` still listed things as on the stove that no camera saw any more | `H1-g-t8-e5` |
+| book in the caddy, but the simulator does not confirm the compartment | `H1-g-t5-e15` |
+| plate pushed past the goal, which had been met on the way | `E1-easy-goal-t5-e48` |
+
+What to keep in mind when reading these numbers:
+
+- The agent sees more than the policy: four fixed depth cameras against the policy's two ordinary ones.
+- One run per case. Qwen answers differently each time, so a second round would give somewhat different numbers.
+- Ten runs were repeated: in nine Ollama got stuck, in one the pi0.5 server ran out of GPU memory. In all ten the
+  repeat counts. `spatial-t4-e34` was solved in the first, disturbed run and not in
+  the repeat; `10-t0-e39` was solved in both, the first time by programs alone.
+- The names and tasks of GR00T's failures were seen before the freeze, though nothing was tuned on the 20. The 16 cases
+  of pi0.5 were chosen by their names alone and stayed locked.
+- One program that the agent saved during a test run stayed available to the later ones. None of them used it.
+
+After these runs two things were changed, so the numbers above do not include them: `check_scene` gives no place for things
+that are not seen, and `agent/AGENTS.md` says what to do before saying "done".
+
 ## Tools the agent has
 
 | Kind | Tools |
