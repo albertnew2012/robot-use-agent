@@ -15,6 +15,8 @@ import sys
 WORDS = json.loads((pathlib.Path.home() / "Desktop/openpi-pytorch/assets/language_tests/libero_goal_paraphrase.json").read_text())
 cases = {}
 for folder in map(pathlib.Path, sys.argv[1:]):
+    if not (folder / "episodes.jsonl").exists():
+        continue
     suite, first = folder.name.rsplit("_", 1)
     suite, _, words = suite.partition("+")
     for line in open(folder / "episodes.jsonl"):
@@ -25,8 +27,6 @@ for folder in map(pathlib.Path, sys.argv[1:]):
         cases[name] = dict(suite=suite, task_id=e["task_id"], episode=e["trial"], resets=e["trial"] - int(first) + 1, what=e["task"])
         if words:
             cases[name]["task"] = WORDS[e["task"]]
-# The split follows from the names alone, so it cannot be tuned; an even count per half is forced by ranking.
-ranked = sorted(cases, key=lambda n: hashlib.sha256(n.encode()).hexdigest())
-for i, n in enumerate(ranked):
-    cases[n]["split"] = "dev" if i % 2 == 0 else "test"
+for n in cases:  # decided by the name alone: it cannot be tuned, and stays the same when more cases arrive
+    cases[n]["split"] = "dev" if int(hashlib.sha256(n.encode()).hexdigest(), 16) % 2 == 0 else "test"
 print("{\n" + ",\n".join("  %s: %s" % (json.dumps(n), json.dumps(cases[n])) for n in sorted(cases)) + "\n}")

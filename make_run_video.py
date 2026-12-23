@@ -1,6 +1,6 @@
 """Turn an agent run into a video: table camera, the agent's words and tool calls, and the wrist view it looked at.
 
-    .venv/bin/python make_run_video.py runs/agent-....jsonl runs/<robot run folder> out.mp4 ["closing line"]
+    .venv/bin/python make_run_video.py runs/agent-....jsonl runs/<robot run folder> out.mp4 ["closing line" ["EPISODE 1 / 8"]]
 
 Robot motion plays at simulated real time. While the agent thinks with the robot still, the picture holds for
 as long as the text takes to read, so the video is much shorter than the run.
@@ -39,9 +39,30 @@ def items(path):
                 yield "result", c["content"]
 
 
+def shares(run):
+    """Seconds of real time in which the policy moved the robot, a program did, or the agent was thinking."""
+    events = [json.loads(line) for line in open(run / "events.jsonl")]
+    policy = program = 0.0
+    policy_from = program_from = None
+    for e in events:
+        if e.get("call") == "wam_act":
+            policy_from, program_from = e["t"], None
+        elif e.get("call") and e["call"] != "stop_wam":
+            program_from = e["t"]
+        elif " ended" in e.get("event", ""):
+            if e["event"].startswith("policy"):
+                policy, policy_from = policy + e["t"] - (policy_from or e["t"]), None
+            elif program_from:
+                program, program_from = program + e["t"] - program_from, e["t"]
+    total = max(events[-1]["t"] - events[0]["t"], policy + program, 1.0)
+    return policy / total, program / total, max(0.0, 1 - (policy + program) / total)
+
+
 def main():
     log, run, out = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
     closing = sys.argv[4] if len(sys.argv) > 4 else None
+    label = sys.argv[5] if len(sys.argv) > 5 else None
+    split = shares(run)
     shots = {int(f.name[:6]): f for f in sorted(run.glob("*_agentview.jpg"))}
     steps = sorted(shots)
     if len(steps) < 2:
@@ -61,6 +82,13 @@ def main():
         d.rectangle([0, CAM - 34, CAM, CAM], fill=BG)
         d.text((12, CAM - 27), state["status"], font=bold, fill=GREEN if state["status"] == "ROBOT MOVING" else GREY)
         d.text((CAM - 190, CAM - 27), "simulated %5.1f s" % (state["step"] / HZ), font=body, fill=WHITE)
+        d.rectangle([0, 0, CAM, 30], fill=BG)
+        d.text((12, 6), label or "", font=bold, fill=GREEN)
+        at = CAM - 392
+        for name, share, colour in zip(("POLICY", "PROGRAMS", "THINKING"), split, (GREEN, AMBER, GREY)):
+            d.rectangle([at, 10, at + 10, 20], fill=colour)
+            d.text((at + 15, 7), "%s %d%%" % (name, round(100 * share)), font=small, fill=WHITE)
+            at += 112 if name == "POLICY" else 136
         x, y = CAM + 18, 14
         d.text((x, y), "AGENT: QWEN 3.8 (local)", font=bold, fill=GREEN)
         y += 30

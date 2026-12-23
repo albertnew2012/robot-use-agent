@@ -101,6 +101,7 @@ class CameraWorld:
     # ---- looking ----
     def look(self, prompts=()):
         """Take pictures and find things again, plus anything newly asked for."""
+        self.new_words = any(p not in self.prompts for p in prompts)
         self.prompts += [p for p in prompts if p not in self.prompts]
         if not self.prompts:
             return
@@ -147,12 +148,19 @@ class CameraWorld:
                 # Partly hidden: if what is seen fits the place and shape we expect, keep the full known shape. Expected is
                 # where it was last seen, or where the hand has just let go of it.
                 expected = self.points(old[i])
-                fits = np.mean(cKDTree(expected).query(f["points"])[0] < 0.012) if len(expected) else 0
+                fits, drop = 0, 0.0
+                if len(expected):
+                    tree = cKDTree(expected)
+                    for d in np.arange(0, 0.12 if t.pop("released", False) else 0.001, 0.005):  # it may have dropped a bit
+                        now = np.mean(tree.query(f["points"] + [0, 0, d])[0] < 0.012)
+                        if now > fits + 0.02:
+                            fits, drop = now, d
                 flat = np.ptp(t["points"][:, 2]) < 0.035 and perception.shared(expected, f["points"]) > 0.6
                 covered = self.hold is None and (fits > 0.85 or flat and np.linalg.norm(
                     self.foot(old[i]) - _middle(f["points"][f["points"][:, 2] < f["points"][:, 2].min() + 0.02])[:2]) < 0.03)
                 t["seen"], t["lost"] = f["seen"], False
                 if covered:
+                    t["points"] = expected - [0, 0, drop]
                     continue
                 if not (still and self.hold is None):
                     t["rot"], t["gap"] = fit(t["first"], f["points"])
@@ -166,6 +174,8 @@ class CameraWorld:
             if j in used or any(perception.shared(f["points"], self.points(n)) > 0.3 for n in old
                                 if not self.things[n]["lost"]):
                 continue  # known already, or a mix-up of known things standing close together
+            if self.things and len(f["seen"]) < 2 and not self.new_words:
+                continue  # one camera alone may be wrong; at a first look it is worth a name
             label = max(f["labels"], key=f["labels"].get)
             stem = label.replace(" ", "_")
             n = "%s_%d" % (stem, 1 + sum(k.rsplit("_", 1)[0] == stem for k in self.things))
@@ -254,7 +264,7 @@ class CameraWorld:
         if self.hold:
             name = self.hold[0]
             points, rot = self.points(name), self._rot(name)
-            self.things[name].update(points=points, rot=rot)
+            self.things[name].update(points=points, rot=rot, released=True)
             self.hold = None
 
     def marked(self, camera="agentview", size=768):

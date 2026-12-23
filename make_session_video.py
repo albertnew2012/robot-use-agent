@@ -1,0 +1,25 @@
+"""Join several agent runs into one film, as in the GR00T 2 demo: an episode counter and the share of time per part.
+
+    .venv/bin/python make_session_video.py out.mp4 RUN [RUN ...]        RUN is a tag from run_case.sh, such as v3-moka
+"""
+import json
+import pathlib
+import subprocess
+import sys
+
+out, tags = sys.argv[1], sys.argv[2:]
+folder = pathlib.Path("tmp/session")
+folder.mkdir(parents=True, exist_ok=True)
+parts = []
+for i, tag in enumerate(tags):
+    lines = open("runs/%s.txt" % tag).read().split("\n")
+    score = json.loads(lines[1])
+    won = score["success_now"] or (score["success_ever"] and score.get("success_at_rest", False))
+    part = folder / ("%02d.mp4" % i)
+    subprocess.run([sys.executable, "make_run_video.py", "runs/%s.jsonl" % tag, score["log"], str(part),
+                    "Simulator's verdict: %s" % ("SUCCESS" if won else "not solved"),
+                    "EPISODE %d / %d" % (i + 1, len(tags))], check=True)
+    parts.append(part)
+(folder / "list.txt").write_text("".join("file '%s'\n" % p.resolve() for p in parts))
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), "-c", "copy", out], check=True)
+print(out)
