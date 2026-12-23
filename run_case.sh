@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 CASE=$1; TAG=${2:-$1-$(date +%H%M%S)}; PORT=${PORT:-8900}; mkdir -p tmp runs
 SIM=$(ss -ltnp | grep ":$PORT " | grep -oP 'pid=\K\d+' | head -1)
 [ -n "$SIM" ] && grep -qa robot_server.py "/proc/$SIM/cmdline" && kill "$SIM" && sleep 1
-./run_libero.sh --case "$CASE" --port "$PORT" > "tmp/$TAG.sim.log" 2>&1 & SIM=$!
+./run_libero.sh --case "$CASE" --port "$PORT" $SIM_ARGS > "tmp/$TAG.sim.log" 2>&1 & SIM=$!
 for _ in $(seq 60); do grep -q "robot server on" "tmp/$TAG.sim.log" && break; sleep 1; done
 START=$(date +%s)
 ROBOT_URL=http://127.0.0.1:$PORT ./run_agent_qwen.sh > "runs/$TAG.jsonl" 2> "tmp/$TAG.err"; CODE=$?

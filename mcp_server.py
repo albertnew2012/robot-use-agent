@@ -49,11 +49,33 @@ def get_robot_state() -> dict:
     return call("status")
 
 
+def scene_with_marks(report: dict) -> list:
+    out = [json.dumps(report)]
+    for title, data in call("marked").items():
+        out += ["camera: %s, with the names of what was found" % title, Image(data=base64.b64decode(data), format="png")]
+    return out
+
+
 @mcp.tool()
-def check_scene() -> dict:
+def look_for(things: list[str]) -> list:
+    """Find things with the cameras, by short plain descriptions of what they look like: "bottle", "bowl", "metal pot",
+    "small blue box". Similar things get numbers, such as bottle_1 and bottle_2. Returns their measured positions and
+    the picture with names drawn on, so that you can tell which is which. Names stay the same in later looks."""
+    return scene_with_marks(call("look", things=things))
+
+
+@mcp.tool()
+def mark_place(name: str, x: float, y: float) -> dict:
+    """Give a name to a flat place in the picture from above, so that programs can put things there: a compartment, a
+    burner, a free spot. Point at the middle of its floor: x and y run from 0 (left, top) to 1000 (right, bottom)."""
+    return call("mark_place", name=name, x=x, y=y)
+
+
+@mcp.tool()
+def check_scene() -> list:
     """Measured list of every object: its position, how far it leans, and what it stands on or in, plus how far
     each drawer is open and the names of the places. Use it to check a result: small errors do not show in images."""
-    return call("scene")
+    return scene_with_marks(call("scene"))
 
 
 @mcp.tool()

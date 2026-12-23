@@ -7,6 +7,7 @@ import math
 
 import numpy as np
 from robosuite.utils import transform_utils as T
+from PIL import Image, ImageDraw, ImageFont
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
@@ -60,6 +61,8 @@ class CameraWorld:
     hz, pos_scale, rot_scale = LiberoWorld.hz, LiberoWorld.pos_scale, LiberoWorld.rot_scale
     low, high, empty_width = LiberoWorld.low, LiberoWorld.high, LiberoWorld.empty_width
 
+    TRAVEL = 0.16  # how far a small drawer pulls out, in metres; cannot be seen beforehand
+
     # Pure geometry: the same code as with the simulator's own shapes.
     lying_direction, level_quat = LiberoWorld.lying_direction, LiberoWorld.level_quat
     upright_quat, hand_direction = LiberoWorld.upright_quat, LiberoWorld.hand_direction
@@ -95,6 +98,7 @@ class CameraWorld:
             return
         views = perception.capture(self.env.sim)
         self.pictures = {k: v[0] for k, v in views.items()}
+        self.seen_points = {k: v[1].astype(np.float32) for k, v in views.items()}
         found = perception.find(views, self.prompts, self.near, self.far)
         for f in found:
             f["colour"] = np.mean([self.pictures[c][m].mean(0) for c, m in f["seen"].items()], axis=0) / 255
@@ -216,6 +220,55 @@ class CameraWorld:
             self.things[name].update(points=points, rot=rot)
             self.hold = None
 
+    def marked(self, camera="agentview", size=768):
+        """The picture with an outline and a name on everything found."""
+        im = self.pictures[camera].copy()
+        colours = [(255, 60, 60), (60, 220, 60), (70, 160, 255), (255, 210, 0), (255, 90, 255), (0, 230, 230), (255, 140, 0)]
+        labels = []
+        for i, n in enumerate(self.names()):
+            t = self.things[n]
+            if t["lost"] or camera not in t["seen"]:
+                continue
+            mask, colour = t["seen"][camera], colours[i % len(colours)]
+            im[perception.grow(mask, 3) & ~mask] = colour
+            y, x = np.where(mask)
+            labels.append((n, int(x.min()), int(y.min()), colour))
+        im = Image.fromarray(im)
+        d = ImageDraw.Draw(im)
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+        for n, x, y, colour in labels:
+            box = d.textbbox((x, max(0, y - 26)), n, font=font)
+            d.rectangle([box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2], fill=(0, 0, 0))
+            d.text((x, max(0, y - 26)), n, font=font, fill=colour)
+        return np.asarray(im.resize((size, size), Image.LANCZOS))
+
+    def mark_place(self, name, x, y, camera="birdview"):
+        """Name the flat place at a point of the picture from above (0 to 1000 from left and from top)."""
+        if not self.pictures:
+            self.look(self.prompts or ["table"])
+        size = perception.SIZE
+        u, v = (min(size - 1, max(0, int(c / 1000.0 * size))) for c in (x, y))
+        at = self.seen_points[camera][v, u].astype(float)
+        if np.any(at < self.near) or np.any(at > self.far):
+            return {"error": "that point is outside the robot's reach"}
+        every = np.concatenate([perception.thin(p.reshape(-1, 3)[::5].astype(float), 0.006) for p in self.seen_points.values()])
+        flat = every[(np.abs(every[:, 2] - at[2]) < 0.008) & (np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.12)]
+        cells = {tuple(c) for c in np.round((flat[:, :2] - at[:2]) / 0.01).astype(int)} | {(0, 0)}
+        todo, area = [min(cells, key=lambda c: c[0] ** 2 + c[1] ** 2)], set()
+        while todo:  # the connected flat patch around the point
+            c = todo.pop()
+            if c in area:
+                continue
+            area.add(c)
+            todo += [n for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)) if n in cells]
+        area = np.array(sorted(area)) * 0.01 + at[:2]
+        low, high = area.min(0), area.max(0)
+        half = np.maximum((high - low) / 2, 0.01)
+        key = name.strip().replace(" ", "_")
+        self.places[key] = (np.append((low + high) / 2, at[2] + 0.05), np.append(half, 0.05))
+        return dict(place=key, position=at.round(3).tolist(), centre=((low + high) / 2).round(3).tolist(),
+                    size_cm=(200 * half).round(1).tolist())
+
     def regions(self):
         """Inside of open containers, and places the agent has marked: centre and half size."""
         out = dict(self.places)
@@ -231,7 +284,35 @@ class CameraWorld:
         return out
 
     def drawers(self):
-        return {}
+        """Drawers, from their handles: a drawer opens square to its handle, away from the furniture behind it."""
+        handles = [n for n in self.names() if "handle" in self.things[n]["label"]]
+        out = {}
+        columns = []
+        for n in sorted(handles, key=lambda n: -self.first_position(n)[2]):  # handles above each other: one cabinet
+            for c in columns:
+                if np.linalg.norm(self.first_position(c[0])[:2] - self.first_position(n)[:2]) < 0.05:
+                    c.append(n)
+                    break
+            else:
+                columns.append([n])
+        for i, c in enumerate(columns):
+            words = {1: ["only"], 2: ["top", "bottom"], 3: ["top", "middle", "bottom"]}.get(
+                len(c), ["level_%d_from_top" % (k + 1) for k in range(len(c))])
+            for n, word in zip(c, words):
+                p, at = self.points(n), self.position(n)
+                flat = p[:, :2] - p[:, :2].mean(0)
+                _, axes = np.linalg.eigh(flat.T @ flat)
+                way = np.append(axes[:, 0], 0.0)
+                behind = self.scene[np.linalg.norm(self.scene[:, :2] - at[:2], axis=1) < 0.2]
+                if len(behind) and (behind.mean(0) - at) @ way > 0:
+                    way = -way
+                reach = p @ way
+                grip = p[reach > reach.max() - 0.012]
+                name = "drawer_" + word + ("_%d" % (i + 1) if len(columns) > 1 else "")
+                shut = float((at - self.first_position(n)) @ way)
+                out[name] = dict(way=way, open=float(np.clip(shut / self.TRAVEL, 0, 1)), travel=self.TRAVEL,
+                                 handle=_middle(grip), thing=n)
+        return out
 
     def locate(self, name):
         names, regions = self.names(), self.regions()
@@ -264,4 +345,5 @@ class CameraWorld:
                 out[n]["note"] = "not seen now; this is where it was last seen"
             if self.hold and self.hold[0] == n:
                 out[n]["on_or_in"] = ["held by the gripper"]
-        return dict(objects=out, places=sorted(regions))
+        drawers = {n: "%d%% open" % round(100 * d["open"]) for n, d in self.drawers().items()}
+        return dict(objects=out, drawers=drawers, places=sorted(regions))

@@ -191,7 +191,8 @@ class Robot:
         return self._on_sim(read)
 
     def task(self):
-        return {"task": self.world.task, "object_localisation": "simulator ground truth" if self.oracle else "off"}
+        how = "cameras: use look_for" if hasattr(self.world, "marked") else "simulator ground truth"
+        return {"task": self.world.task, "object_localisation": how if self.oracle else "off"}
 
     def images(self):
         def read():
@@ -273,6 +274,28 @@ class Robot:
             return {"error": "not available in this world; use locate"}
         return self._on_sim(self.world.describe)
 
+    def look(self, things):
+        """Camera mode: find things by description, and give each a name to refer to it by."""
+        if not hasattr(self.world, "marked"):
+            return {"error": "not needed: objects are already known by name, see scene"}
+        self._on_sim(lambda: self.world.look([str(t).lower().strip() for t in things]))
+        return self.scene()
+
+    def marked(self):
+        if not getattr(self.world, "pictures", None):
+            return {}
+        out = {}
+        for title, camera in (("from the front", "agentview"), ("from above", "birdview")):
+            buf = io.BytesIO()
+            Image.fromarray(self._on_sim(lambda: self.world.marked(camera))).save(buf, "PNG")
+            out[title] = base64.b64encode(buf.getvalue()).decode()
+        return out
+
+    def mark_place(self, name, x, y):
+        if not hasattr(self.world, "mark_place"):
+            return {"error": "not needed: places are already known by name, see scene"}
+        return self._on_sim(lambda: self.world.mark_place(name, float(x), float(y)))
+
     def home(self):
         """Bring the arm back to its starting posture, joint by joint. Whatever it holds stays held."""
         if self.world.start_joints is None:
@@ -336,7 +359,7 @@ class Robot:
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer"}
 AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "set_gripper",
-                 "home", "scene", "approach", "pick_and_place", "stand_up",
+                 "home", "scene", "approach", "look", "marked", "mark_place", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer"}
 
 
@@ -367,7 +390,7 @@ def serve(robot, port):
                 method, args = body["method"], body.get("args", {})
                 if method not in AGENT_METHODS | {"disturb"}:
                     return self._send(404, {"error": "unknown method"})
-                if method not in ("images", "status", "watch", "scene"):
+                if method not in ("images", "status", "watch", "scene", "marked"):
                     robot._log({"call": method, "args": args})
                 if method in PROGRAMS and not robot.policy_tried:
                     return self._send(200, {"error": "the policy has not tried yet; start it with wam_act first"})
@@ -392,6 +415,7 @@ def main():
     ap.add_argument("--task-id", type=int, default=0)
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--policy-port", type=int, default=8000)
+    ap.add_argument("--cameras", action="store_true", help="libero only: find objects with SAM 3 and depth cameras")
     ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
     ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
     ap.add_argument("--case", default=None, help="libero only: a recorded failure from robot/cases.json")
@@ -412,7 +436,10 @@ def main():
         def make():
             return World(seed=args.seed, slips=args.slips)
     else:
-        from libero_world import LiberoWorld as World
+        if args.cameras:
+            from camera_world import CameraWorld as World
+        else:
+            from libero_world import LiberoWorld as World
 
         def make():
             return World(args.suite, args.task_id, args.episode, args.resets, sentence=args.task, port=args.policy_port)

@@ -337,6 +337,11 @@ def stand_up(robot, name, back=True):
     return _run(robot, name, body_twice, check)
 
 
+def _look_at_drawer(robot, name):
+    robot._on_sim(robot.world.look)
+    return robot._on_sim(robot.world.drawers)[name]
+
+
 def _drawer(robot, name):
     drawers = robot._on_sim(robot.world.drawers)
     fits = [n for n in drawers if name.lower().replace(" ", "_").replace("_drawer", "") in n]
@@ -344,6 +349,7 @@ def _drawer(robot, name):
 
 
 def _drawer_report(robot, name, ok, result):
+    robot._on_sim(robot.world.look)
     levels = {n: round(d["open"], 2) for n, d in robot._on_sim(robot.world.drawers).items()}
     report = robot.status()
     return dict(ok=ok, result=result, drawers_open=levels, eef_position=report["eef_position"],
@@ -389,7 +395,7 @@ def close_drawer(robot, name):
     robot.set_gripper(False)
     _rise(robot)
     robot.home()
-    now = robot._on_sim(world.drawers)[name]["open"]
+    now = _look_at_drawer(robot, name)["open"]
     return _drawer_report(robot, name, now < 0.1, "%s is now %d%% open" % (name, round(100 * now)))
 
 
@@ -415,7 +421,7 @@ def open_drawer(robot, name):
         _go(robot, _eef(robot) + [0, 0, 0.14], quat)  # clear of the drawer before the arm swings home
         _rise(robot)
         robot.home()
-        now = robot._on_sim(world.drawers)[name]["open"]
+        now = _look_at_drawer(robot, name)["open"]
         if now > 0.85:
             break
     return _drawer_report(robot, name, now > 0.85, "%s is now %d%% open" % (name, round(100 * now)))
