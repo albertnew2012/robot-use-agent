@@ -1,0 +1,18 @@
+{
+  "10-t0-e39": {"suite": "libero_10", "task_id": 0, "episode": 39, "resets": 10, "what": "put both the alphabet soup and the tomato sauce in the basket", "split": "test"},
+  "10-t4-e13": {"suite": "libero_10", "task_id": 4, "episode": 13, "resets": 4, "what": "put the white mug on the left plate and put the yellow and white mug on the right plate", "split": "test"},
+  "goal-t2-e16": {"suite": "libero_goal", "task_id": 2, "episode": 16, "resets": 7, "what": "put the wine bottle on top of the cabinet", "split": "test"},
+  "goal-t3-e20": {"suite": "libero_goal", "task_id": 3, "episode": 20, "resets": 11, "what": "open the top drawer and put the bowl inside", "split": "test"},
+  "goal-t4-e37": {"suite": "libero_goal", "task_id": 4, "episode": 37, "resets": 8, "what": "put the bowl on top of the cabinet", "split": "test"},
+  "goal-t5-e15": {"suite": "libero_goal", "task_id": 5, "episode": 15, "resets": 6, "what": "push the plate to the front of the stove", "split": "test"},
+  "goal-t5-e44": {"suite": "libero_goal", "task_id": 5, "episode": 44, "resets": 15, "what": "push the plate to the front of the stove", "split": "test"},
+  "goal-t9-e18": {"suite": "libero_goal", "task_id": 9, "episode": 18, "resets": 9, "what": "put the wine bottle on the rack", "split": "test"},
+  "goal-t9-e21": {"suite": "libero_goal", "task_id": 9, "episode": 21, "resets": 12, "what": "put the wine bottle on the rack", "split": "test"},
+  "goal-words-t2-e35": {"suite": "libero_goal", "task_id": 2, "episode": 35, "resets": 6, "what": "put the wine bottle on top of the cabinet", "task": "set the wine bottle down on the top of the cabinet", "split": "test"},
+  "goal-words-t3-e20": {"suite": "libero_goal", "task_id": 3, "episode": 20, "resets": 11, "what": "open the top drawer and put the bowl inside", "task": "pull out the top drawer and place the bowl in it", "split": "test"},
+  "object-t0-e47": {"suite": "libero_object", "task_id": 0, "episode": 47, "resets": 18, "what": "pick up the alphabet soup and place it in the basket", "split": "test"},
+  "spatial-t1-e48": {"suite": "libero_spatial", "task_id": 1, "episode": 48, "resets": 19, "what": "pick up the black bowl next to the ramekin and place it on the plate", "split": "test"},
+  "spatial-t3-e40": {"suite": "libero_spatial", "task_id": 3, "episode": 40, "resets": 11, "what": "pick up the black bowl on the cookie box and place it on the plate", "split": "test"},
+  "spatial-t4-e27": {"suite": "libero_spatial", "task_id": 4, "episode": 27, "resets": 18, "what": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate", "split": "test"},
+  "spatial-t4-e34": {"suite": "libero_spatial", "task_id": 4, "episode": 34, "resets": 5, "what": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate", "split": "test"}
+}

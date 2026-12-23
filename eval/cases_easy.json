@@ -1,0 +1,14 @@
+{
+  "easy-10-t4-e20": {"suite": "libero_10", "task_id": 4, "episode": 20, "resets": 11, "what": "put the white mug on the left plate and put the yellow and white mug on the right plate", "split": "easy", "steps_alone": 239},
+  "easy-10-t1-e28": {"suite": "libero_10", "task_id": 1, "episode": 28, "resets": 19, "what": "put both the cream cheese box and the butter in the basket", "split": "easy", "steps_alone": 259},
+  "easy-10-t1-e37": {"suite": "libero_10", "task_id": 1, "episode": 37, "resets": 8, "what": "put both the cream cheese box and the butter in the basket", "split": "easy", "steps_alone": 252},
+  "easy-goal-t3-e43": {"suite": "libero_goal", "task_id": 3, "episode": 43, "resets": 14, "what": "open the top drawer and put the bowl inside", "split": "easy", "steps_alone": 189},
+  "easy-goal-t0-e22": {"suite": "libero_goal", "task_id": 0, "episode": 22, "resets": 13, "what": "open the middle drawer of the cabinet", "split": "easy", "steps_alone": 130},
+  "easy-goal-t5-e48": {"suite": "libero_goal", "task_id": 5, "episode": 48, "resets": 19, "what": "push the plate to the front of the stove", "split": "easy", "steps_alone": 156},
+  "easy-object-t5-e38": {"suite": "libero_object", "task_id": 5, "episode": 38, "resets": 9, "what": "pick up the tomato sauce and place it in the basket", "split": "easy", "steps_alone": 150},
+  "easy-object-t8-e27": {"suite": "libero_object", "task_id": 8, "episode": 27, "resets": 18, "what": "pick up the chocolate pudding and place it in the basket", "split": "easy", "steps_alone": 158},
+  "easy-object-t6-e19": {"suite": "libero_object", "task_id": 6, "episode": 19, "resets": 10, "what": "pick up the butter and place it in the basket", "split": "easy", "steps_alone": 167},
+  "easy-spatial-t8-e28": {"suite": "libero_spatial", "task_id": 8, "episode": 28, "resets": 19, "what": "pick up the black bowl next to the plate and place it on the plate", "split": "easy", "steps_alone": 114},
+  "easy-spatial-t8-e26": {"suite": "libero_spatial", "task_id": 8, "episode": 26, "resets": 17, "what": "pick up the black bowl next to the plate and place it on the plate", "split": "easy", "steps_alone": 110},
+  "easy-spatial-t1-e24": {"suite": "libero_spatial", "task_id": 1, "episode": 24, "resets": 15, "what": "pick up the black bowl next to the ramekin and place it on the plate", "split": "easy", "steps_alone": 122}
+}

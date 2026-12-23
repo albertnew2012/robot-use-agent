@@ -1,0 +1,12 @@
+{
+  "goal-t0-e45": {"suite": "libero_goal", "task_id": 0, "episode": 45, "resets": 16, "what": "open the middle drawer of the cabinet", "split": "dev"},
+  "goal-t4-e22": {"suite": "libero_goal", "task_id": 4, "episode": 22, "resets": 13, "what": "put the bowl on top of the cabinet", "split": "dev"},
+  "goal-words-t0-e45": {"suite": "libero_goal", "task_id": 0, "episode": 45, "resets": 16, "what": "open the middle drawer of the cabinet", "task": "pull the middle drawer of the cabinet open", "split": "dev"},
+  "goal-words-t5-e11": {"suite": "libero_goal", "task_id": 5, "episode": 11, "resets": 2, "what": "push the plate to the front of the stove", "task": "slide the plate to the front of the stove", "split": "dev"},
+  "goal-words-t5-e22": {"suite": "libero_goal", "task_id": 5, "episode": 22, "resets": 13, "what": "push the plate to the front of the stove", "task": "slide the plate to the front of the stove", "split": "dev"},
+  "object-t0-e12": {"suite": "libero_object", "task_id": 0, "episode": 12, "resets": 3, "what": "pick up the alphabet soup and place it in the basket", "split": "dev"},
+  "object-t3-e34": {"suite": "libero_object", "task_id": 3, "episode": 34, "resets": 5, "what": "pick up the bbq sauce and place it in the basket", "split": "dev"},
+  "object-t5-e23": {"suite": "libero_object", "task_id": 5, "episode": 23, "resets": 14, "what": "pick up the tomato sauce and place it in the basket", "split": "dev"},
+  "spatial-t4-e32": {"suite": "libero_spatial", "task_id": 4, "episode": 32, "resets": 3, "what": "pick up the black bowl in the top drawer of the wooden cabinet and place it on the plate", "split": "dev"},
+  "spatial-t5-e19": {"suite": "libero_spatial", "task_id": 5, "episode": 19, "resets": 10, "what": "pick up the black bowl on the ramekin and place it on the plate", "split": "dev"}
+}

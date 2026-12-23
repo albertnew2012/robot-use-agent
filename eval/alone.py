@@ -26,6 +26,8 @@ for name in sys.argv[6:]:
     if robot.error:
         print(name, "ERROR", robot.error, flush=True)
         continue
+    if cameras:
+        robot.look(["bottle", "bowl", "box"])  # the agent looks before it starts the policy: do the same here
     robot.wam_act(robot.world.task, min(seconds, 90))
     while robot.job["state"] == "running" and not robot.success_ever:
         time.sleep(0.05)
