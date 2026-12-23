@@ -8,7 +8,11 @@ The exact goal comes from `get_task`. If it mentions trays, use the mock section
 - It never says it is done and may keep moving afterwards. Once the goal is reached, `stop_wam`.
 - The alerts from `watch` catch only a still arm (stalled) and an empty closed gripper (DROPPED, MISSED).
   Anything else, such as handling the wrong object, you must notice yourself.
-- `check_scene` lists places by technical names: `..._contain_region` is the inside of a basket or compartment,
+- With cameras, objects have names such as `bottle_2`. Two things that look the same may swap names; what counts is
+  where each one is. If a thing is "not seen", it is hidden or was described badly: `look_for` other words.
+- With cameras, a place such as a compartment has no name yet. `view_from_above`, then `mark_place` at the middle of
+  its floor in that picture, then `cap_pick_and_place` with that name. For a basket or a burner the object is enough.
+- Without cameras, `check_scene` lists places by technical names: `..._contain_region` is the inside of a basket or compartment,
   `..._cook_region` a stove's burner, `..._top_region`, `..._middle_region`, `..._bottom_region` drawers.
 - Positions are in metres: +x away from the robot, +y the robot's left, +z up. In the `agentview` image the robot
   faces you: +y is image right, +x is towards you (image down).

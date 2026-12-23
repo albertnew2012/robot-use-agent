@@ -1,4 +1,4 @@
-# Live agent loop
+# robot-use-agent
 
 An agent calls tools, watches a running policy, stops it and recovers: the supervision layer
 of the GR00T 2 pipeline, sized for study.
@@ -50,6 +50,25 @@ Or, instead of Claude, a local model through Ollama, stopped after 10 minutes:
     ./run_agent_qwen.sh > runs/agent-NAME.jsonl
     python3 read_agent_log.py runs/agent-NAME.jsonl                                 # what it said and did
     .venv/bin/python make_run_video.py runs/agent-NAME.jsonl runs/ROBOT_RUN_FOLDER runs/agent-NAME.mp4
+
+### Finding objects with cameras instead of the simulator
+
+By default the tools know exact object positions from the simulator. With `--cameras` they do not: SAM 3 outlines things
+in pictures from four fixed depth cameras, and `robot/camera_world.py` turns that into positions, shapes and leans. The
+agent asks for things by their looks (`look_for`), sees names drawn on the picture, and decides which is which.
+
+    # once: weights need access to huggingface.co/facebook/sam3, code is expected in ~/Desktop/sam3
+    uv venv --python 3.12 .venv-sam3
+    uv pip install --python .venv-sam3/bin/python torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+    uv pip install --python .venv-sam3/bin/python timm "numpy<2" tqdm ftfy==6.1.1 regex iopath typing_extensions \
+        huggingface_hub einops pycocotools opencv-python-headless pillow psutil decord
+
+    CUDA_VISIBLE_DEVICES=1 .venv-sam3/bin/python robot/sam3_server.py       # terminal 0, port 8020
+    ./run_libero.sh --case ketchup --cameras
+    SIM_ARGS=--cameras ./run_case.sh ketchup                                # or the whole run with Qwen
+
+The simulator's truth is then used only for the score. LIBERO's three spare cameras are moved to look at the table from
+above and from both sides; pi0.5 keeps its own two.
 
 Set `OPENPI=/path/to/openpi-pytorch` if it is not in `~/Desktop`, and `SIM_GPU` to render elsewhere.
 The JAX openpi server will not work here: it sends metadata on connect, which this client does not expect.

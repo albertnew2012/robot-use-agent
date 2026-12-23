@@ -136,10 +136,13 @@ class CameraWorld:
                 t, f = self.things[old[i]], found[j]
                 used.add(j)
                 still = len(t["points"]) and np.linalg.norm(_middle(t["points"]) - _middle(f["points"])) < 0.006
-                # Partly hidden but not moved: what is still seen lies where it was. Keep the full shape.
-                covered = self.hold is None and len(t["points"]) and perception.shared(t["points"], f["points"]) > 0.6 and \
-                    np.linalg.norm(self.foot(old[i]) - _middle(f["points"][f["points"][:, 2] < f["points"][:, 2].min() + 0.02])[:2]) < 0.03 \
-                    and np.ptp(t["points"][:, 2]) < 0.035
+                # Partly hidden: if what is seen fits the place and shape we expect, keep the full known shape. Expected is
+                # where it was last seen, or where the hand has just let go of it.
+                expected = self.points(old[i])
+                fits = np.mean(cKDTree(expected).query(f["points"])[0] < 0.012) if len(expected) else 0
+                flat = np.ptp(t["points"][:, 2]) < 0.035 and perception.shared(expected, f["points"]) > 0.6
+                covered = self.hold is None and (fits > 0.85 or flat and np.linalg.norm(
+                    self.foot(old[i]) - _middle(f["points"][f["points"][:, 2] < f["points"][:, 2].min() + 0.02])[:2]) < 0.03)
                 t["seen"], t["lost"] = f["seen"], False
                 if covered:
                     continue
