@@ -128,8 +128,10 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
     world = robot.world
 
     def centre():
+        if as_before:
+            return world.position(name)[:2]
         p = world.points(name)
-        return (p[:, :2].min(0) + p[:, :2].max(0)) / 2 if along is not None else world.position(name)[:2]
+        return (p[:, :2].min(0) + p[:, :2].max(0)) / 2 if along is not None else world.foot(name)
 
     _clear_height(robot, name, x, y)
     _go(robot, _eef(robot), robot._on_sim(lambda: world.upright_quat(name)))
@@ -163,6 +165,8 @@ def _run(robot, name, body, check=None):
     robot._on_sim(robot.world.look)
     try:
         result, ok = body(), True
+        if hasattr(robot.world, "marked"):
+            robot.home()  # out of the cameras' way
         robot._on_sim(robot.world.look)
         problem = check() if check else None
         if problem:

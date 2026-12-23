@@ -75,7 +75,7 @@ class CameraWorld:
         self.start_position, self.start_quat = self.truth.start_position, self.truth.start_quat
         self.start_joints = self.truth.start_joints
         self.things, self.prompts, self.places, self.hold, self.pictures = {}, [], {}, None, {}
-        self.scene, self.table = np.zeros((0, 3)), None
+        self.scene, self.every, self.table = np.zeros((0, 3)), np.zeros((0, 3)), None
         x, y, z = self.start_position
         self.near, self.far = np.array([-0.5, -0.45, z - 0.35]), np.array([0.4, 0.45, z + 0.1])  # the robot's reach
         perception.aim_cameras(self.env.sim, np.array([-0.08, 0.0, z - 0.25]))
@@ -96,7 +96,7 @@ class CameraWorld:
         self.prompts += [p for p in prompts if p not in self.prompts]
         if not self.prompts:
             return
-        views = perception.capture(self.env.sim)
+        views = self._capture()
         self.pictures = {k: v[0] for k, v in views.items()}
         self.seen_points = {k: v[1].astype(np.float32) for k, v in views.items()}
         found = perception.find(views, self.prompts, self.near, self.far)
@@ -104,6 +104,16 @@ class CameraWorld:
             f["colour"] = np.mean([self.pictures[c][m].mean(0) for c, m in f["seen"].items()], axis=0) / 255
         self._update(found)
         self._surroundings(views)
+
+    def _capture(self):
+        return perception.capture(self.env.sim)
+
+    def _robot_shape(self):
+        """Where the robot's own parts are and how big: known from its joints."""
+        sim = self.env.sim
+        parts = [i for i in range(sim.model.ngeom)
+                 if str(sim.model.body_id2name(sim.model.geom_bodyid[i])).startswith(("robot0", "gripper0", "mount0"))]
+        return np.array(sim.data.geom_xpos[parts]), np.array(sim.model.geom_rbound[parts])
 
     def _update(self, found):
         old = list(self.things)
@@ -126,17 +136,25 @@ class CameraWorld:
                 t, f = self.things[old[i]], found[j]
                 used.add(j)
                 still = len(t["points"]) and np.linalg.norm(_middle(t["points"]) - _middle(f["points"])) < 0.006
+                # Partly hidden but not moved: what is still seen lies where it was. Keep the full shape.
+                covered = self.hold is None and len(t["points"]) and perception.shared(t["points"], f["points"]) > 0.6 and \
+                    np.linalg.norm(self.foot(old[i]) - _middle(f["points"][f["points"][:, 2] < f["points"][:, 2].min() + 0.02])[:2]) < 0.03 \
+                    and np.ptp(t["points"][:, 2]) < 0.035
+                t["seen"], t["lost"] = f["seen"], False
+                if covered:
+                    continue
                 if not (still and self.hold is None):
                     t["rot"], t["gap"] = fit(t["first"], f["points"])
-                t["points"], t["seen"], t["lost"] = f["points"], f["seen"], False
+                t["points"] = f["points"]
                 if self.hold and self.hold[0] == old[i]:
                     self.attach(old[i])
         for i, n in enumerate(old):
             if n not in [old[a] for a, b in zip(rows, columns) if cost[a, b] < 1.2]:
                 self.things[n]["lost"] = True  # hidden or gone: keep the last known place
         for j, f in enumerate(found):
-            if j in used:
-                continue
+            if j in used or any(perception.shared(f["points"], self.points(n)) > 0.3 for n in old
+                                if not self.things[n]["lost"]):
+                continue  # known already, or a mix-up of known things standing close together
             label = max(f["labels"], key=f["labels"].get)
             stem = label.replace(" ", "_")
             n = "%s_%d" % (stem, 1 + sum(k.rsplit("_", 1)[0] == stem for k in self.things))
@@ -145,22 +163,23 @@ class CameraWorld:
 
     def _surroundings(self, views):
         """Everything else that could be hit: seen surface that is neither a known thing nor the robot."""
-        sim = self.env.sim
-        robot = [i for i in range(sim.model.ngeom)
-                 if str(sim.model.body_id2name(sim.model.geom_bodyid[i])).startswith(("robot0", "gripper0", "mount0"))]
-        links = cKDTree(sim.data.geom_xpos[robot])
-        reach = sim.model.geom_rbound[robot]
-        keep = []
+        spots, reach = self._robot_shape()
+        links = cKDTree(spots)
+
+        def not_robot(p):
+            d, i = links.query(p)
+            return p[d > np.minimum(reach[i], 0.12) + 0.02]
+
+        keep, every = [], []
         for camera, (_, points) in views.items():
             known = np.zeros(points.shape[:2], dtype=bool)
             for t in self.things.values():
                 if camera in t["seen"] and not t["lost"]:
                     known |= t["seen"][camera]
-            p = points[~perception.grow(known)]
-            p = p[np.all((p > self.near) & (p < self.far), axis=1)]
-            p = perception.thin(p[::3], 0.008)
-            d, i = links.query(p)
-            keep.append(p[d > np.minimum(reach[i], 0.12) + 0.02])
+            inside = np.all((points > self.near) & (points < self.far), axis=2)
+            every.append(not_robot(perception.thin(points[inside][::2], 0.006)))
+            keep.append(not_robot(perception.thin(points[inside & ~perception.grow(known)][::3], 0.008)))
+        self.every = perception.thin(np.concatenate(every), 0.006)
         p = perception.thin(np.concatenate(keep), 0.008)
         if self.table is None:
             level, count = np.unique(np.round(p[:, 2] / 0.004).astype(int), return_counts=True)
@@ -192,6 +211,11 @@ class CameraWorld:
 
     def position(self, name):
         return _middle(self.points(name))
+
+    def foot(self, name):
+        """Middle of what it stands on: a handle does not count."""
+        p = self.points(name)
+        return _middle(p[p[:, 2] < p[:, 2].min() + 0.02])[:2]
 
     def first_position(self, name):
         return self.things[name]["first_at"]
@@ -247,15 +271,20 @@ class CameraWorld:
     def mark_place(self, name, x, y, camera="birdview"):
         """Name the flat place at a point of the picture from above (0 to 1000 from left and from top)."""
         if not self.pictures:
-            self.look(self.prompts or ["table"])
+            return {"error": "look first"}
         size = perception.SIZE
         u, v = (min(size - 1, max(0, int(c / 1000.0 * size))) for c in (x, y))
         at = self.seen_points[camera][v, u].astype(float)
         if np.any(at < self.near) or np.any(at > self.far):
             return {"error": "that point is outside the robot's reach"}
         every = np.concatenate([perception.thin(p.reshape(-1, 3)[::5].astype(float), 0.006) for p in self.seen_points.values()])
+        column = every[np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.02]
+        if len(column) > 5:  # the floor there, even if the point hit a wall or a rim
+            at[2] = np.percentile(column[:, 2], 15)
         flat = every[(np.abs(every[:, 2] - at[2]) < 0.008) & (np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.12)]
-        cells = {tuple(c) for c in np.round((flat[:, :2] - at[:2]) / 0.01).astype(int)} | {(0, 0)}
+        cell = lambda p: {tuple(c) for c in np.round((p[:, :2] - at[:2]) / 0.008).astype(int)}
+        walls = every[(every[:, 2] > at[2] + 0.02) & (every[:, 2] < at[2] + 0.2)]
+        cells = (cell(flat) - cell(walls)) | {(0, 0)}  # a thin wall separates two patches of the same height
         todo, area = [min(cells, key=lambda c: c[0] ** 2 + c[1] ** 2)], set()
         while todo:  # the connected flat patch around the point
             c = todo.pop()
@@ -263,7 +292,7 @@ class CameraWorld:
                 continue
             area.add(c)
             todo += [n for n in ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1)) if n in cells]
-        area = np.array(sorted(area)) * 0.01 + at[:2]
+        area = np.array(sorted(area)) * 0.008 + at[:2]
         low, high = area.min(0), area.max(0)
         half = np.maximum((high - low) / 2, 0.01)
         key = name.strip().replace(" ", "_")
@@ -278,8 +307,14 @@ class CameraWorld:
             p = self.points(n)
             low, high = p.min(0), p.max(0)
             middle, half = (low + high) / 2, (high - low) / 2
-            inner = p[np.all(np.abs(p[:, :2] - middle[:2]) < 0.45 * half[:2], axis=1)]
-            if len(inner) > 10 and high[2] - np.percentile(inner[:, 2], 60) > 0.03 and self.lean(n)[1] < 0.4:
+            if high[2] - low[2] < 0.035 or self.lean(n)[1] > 0.4:
+                continue
+            inner = self.every[np.all(np.abs(self.every[:, :2] - middle[:2]) < 0.45 * half[:2], axis=1)]
+            inner = inner[(inner[:, 2] > low[2] - 0.01) & (inner[:, 2] < high[2] + 0.02)]
+            for m in self.names():  # what already lies in it is not its floor
+                if m != n and len(inner):
+                    inner = inner[cKDTree(self.points(m)).query(inner)[0] > 0.012]
+            if len(inner) > 10 and high[2] - np.percentile(inner[:, 2], 60) > 0.03:
                 floor = np.percentile(inner[:, 2], 10)
                 size = np.array([0.75 * half[0], 0.75 * half[1], (high[2] - floor) / 2])
                 out[n + "_contain_region"] = (np.array([middle[0], middle[1], (high[2] + floor) / 2]), size)
@@ -330,22 +365,36 @@ class CameraWorld:
         self.look()
         out, regions = {}, self.regions()
         for n in self.names():
-            p, at = self.points(n), self.position(n)
+            p, at = self.points(n), np.append(self.foot(n), self.position(n)[2])
             spots = []
             for m in self.names():
                 q = self.points(m)
+                if m == n:
+                    continue
                 under = q[np.hypot(q[:, 0] - at[0], q[:, 1] - at[1]) < 0.03]
-                if m != n and len(under) > 5 and abs(np.percentile(under[:, 2], 90) - p[:, 2].min()) < 0.015:
+                flat = np.ptp(q[:, 2]) < 0.035  # a burner or plate: its middle is hidden by what stands on it
+                over = np.all(np.abs(at[:2] - _middle(q)[:2]) < 0.4 * np.ptp(q[:, :2], axis=0))
+                if (len(under) > 5 and abs(np.percentile(under[:, 2], 90) - p[:, 2].min()) < 0.015) or \
+                        (flat and over and abs(np.median(q[:, 2]) - p[:, 2].min()) < 0.02 and np.ptp(p[:, 2]) > 0.03):
                     spots.append(m)
             for m, (centre, half) in regions.items():
                 if not m.startswith(n) and np.all(np.abs(at[:2] - centre[:2]) < half[:2]) and \
                         -0.03 < p[:, 2].min() - (centre[2] - half[2]) < 2 * half[2] + 0.04:
                     spots.append(m)
-            out[n] = dict(position=at.round(3).tolist(), leans_degrees=int(round(math.degrees(self.lean(n)[1]))),
+            out[n] = dict(position=self.position(n).round(3).tolist(), leans_degrees=int(round(math.degrees(self.lean(n)[1]))),
                           on_or_in=spots or ["table or other surface"])
             if self.things[n]["lost"]:
                 out[n]["note"] = "not seen now; this is where it was last seen"
             if self.hold and self.hold[0] == n:
                 out[n]["on_or_in"] = ["held by the gripper"]
         drawers = {n: "%d%% open" % round(100 * d["open"]) for n, d in self.drawers().items()}
-        return dict(objects=out, drawers=drawers, places=sorted(regions))
+        changes = []
+        for n in self.names():
+            t, moved = self.things[n], 100 * np.linalg.norm(self.position(n) - self.first_position(n))
+            if t["lost"]:
+                changes.append("%s is not seen any more" % n)
+            elif "handle" not in t["label"] and (moved > 3 or out[n]["leans_degrees"] > 12):
+                changes.append("%s has moved %d cm%s" % (n, round(moved), ", LEANS %d degrees" % out[n]["leans_degrees"]
+                                                       if out[n]["leans_degrees"] > 12 else " and stands upright"))
+        changes += ["%s is open" % n for n, d in self.drawers().items() if d["open"] > 0.15]
+        return dict(changes_since_first_look=changes or ["nothing"], objects=out, drawers=drawers, places=sorted(regions))

@@ -291,6 +291,19 @@ class Robot:
             out[title] = base64.b64encode(buf.getvalue()).decode()
         return out
 
+    def clear_view(self):
+        """Swing the arm aside, take the pictures, and come back."""
+        if not hasattr(self.world, "marked"):
+            return {"error": "not needed: places are already known by name, see scene"}
+        self.home()
+        aside = self.world.start_joints + np.array([1.1, -0.3, 0, 0, 0, 0, 0])
+        self._primitive("joints", 10.0, joints=aside.tolist())
+        self._on_sim(self.world.look)
+        report = self.scene()
+        pictures = self.marked()
+        self.home()
+        return dict(report, pictures=pictures)
+
     def mark_place(self, name, x, y):
         if not hasattr(self.world, "mark_place"):
             return {"error": "not needed: places are already known by name, see scene"}
@@ -359,7 +372,7 @@ class Robot:
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer"}
 AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "set_gripper",
-                 "home", "scene", "approach", "look", "marked", "mark_place", "pick_and_place", "stand_up",
+                 "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer"}
 
 

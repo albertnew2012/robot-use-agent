@@ -61,6 +61,9 @@ class LiberoWorld:
     def position(self, name):
         return np.array(self.obs[name + "_pos"])
 
+    def foot(self, name):
+        return self.position(name)[:2]
+
     def first_position(self, name):
         return self.start_obs[name + "_pos"]
 

@@ -65,6 +65,18 @@ def look_for(things: list[str]) -> list:
 
 
 @mcp.tool()
+def view_from_above() -> list:
+    """Swing the arm out of the way, take a picture from above, and bring the arm home. Stops the policy. Use it before
+    mark_place when the place you need is hidden behind the arm."""
+    report = call("clear_view")
+    pictures_ = report.pop("pictures", {})
+    out = [json.dumps(report)]
+    if "from above" in pictures_:
+        out += ["camera: from above", Image(data=base64.b64decode(pictures_["from above"]), format="png")]
+    return out
+
+
+@mcp.tool()
 def mark_place(name: str, x: float, y: float) -> dict:
     """Give a name to a flat place in the picture from above, so that programs can put things there: a compartment, a
     burner, a free spot. Point at the middle of its floor: x and y run from 0 (left, top) to 1000 (right, bottom)."""

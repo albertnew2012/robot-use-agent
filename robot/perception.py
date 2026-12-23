@@ -20,13 +20,14 @@ SIZE = 1024
 
 def aim_cameras(sim, target):
     """Place the three cameras that the policy does not use: one above the table and one on each side."""
-    for name, offset in (("birdview", (0.02, 0.0, 0.95)), ("sideview", (0.3, 0.7, 0.5)), ("frontview", (0.3, -0.7, 0.5))):
+    for name, offset in (("birdview", (0.0, 0.0, 1.05)), ("sideview", (0.3, 0.7, 0.5)), ("frontview", (0.3, -0.7, 0.5))):
         i, offset = sim.model.camera_name2id(name), np.array(offset)
+        aim = target + ([-0.1, 0.0, 0.0] if name == "birdview" else 0.0)  # nearer to the robot, to see all it can reach
         back = offset / np.linalg.norm(offset)  # a camera looks along its own -z
         right = np.cross([-1.0, 0.0, 0.0] if name == "birdview" else [0.0, 0.0, 1.0], back)
         right = right / np.linalg.norm(right)
         q = T.mat2quat(np.stack([right, np.cross(back, right), back], 1))
-        sim.model.cam_pos[i], sim.model.cam_quat[i], sim.model.cam_fovy[i] = target + offset, q[[3, 0, 1, 2]], 50
+        sim.model.cam_pos[i], sim.model.cam_quat[i], sim.model.cam_fovy[i] = aim + offset, q[[3, 0, 1, 2]], 50
     sim.forward()
 
 
@@ -97,8 +98,13 @@ def _shrink(mask, n=2):
 
 
 def grow(mask, n=4):
+    mask = mask.copy()
     for _ in range(n):
-        mask = mask | np.roll(mask, 1, 0) | np.roll(mask, -1, 0) | np.roll(mask, 1, 1) | np.roll(mask, -1, 1)
+        old = mask.copy()
+        mask[1:] |= old[:-1]
+        mask[:-1] |= old[1:]
+        mask[:, 1:] |= old[:, :-1]
+        mask[:, :-1] |= old[:, 1:]
     return mask
 
 
@@ -106,7 +112,7 @@ def _centre(p):
     return (p.min(0) + p.max(0)) / 2
 
 
-def _shared(a, b, cell=0.015):
+def shared(a, b, cell=0.015):
     """Share of the smaller cloud that lies in or next to the other one."""
     if len(a) > len(b):
         a, b = b, a
@@ -141,12 +147,15 @@ def find(views, prompts, low, high, least=0.35):
                     cloud = _largest(cloud[inside])
                     if len(cloud) > 20:
                         here.append(dict(labels={prompt: score}, points=cloud, seen={camera: mask}))
+        # An outline around several things at once says nothing new.
+        around = lambda a, b: (a["seen"][camera] & b["seen"][camera]).sum() > 0.8 * b["seen"][camera].sum()
+        here = [t for t in here if sum(around(t, o) for o in here if o is not t and set(o["labels"]) & set(t["labels"])) < 2]
         for t in here:
             def alike(o):
                 same = set(o["labels"]) & set(t["labels"])
                 apart = np.linalg.norm(_centre(o["points"]) - _centre(t["points"]))
                 sizes = np.linalg.norm(np.ptp(o["points"], axis=0) - np.ptp(t["points"], axis=0))
-                return _shared(o["points"], t["points"]) + (0.4 if same and apart < 0.025 and sizes < 0.035 else 0)
+                return shared(o["points"], t["points"]) + (0.4 if same and apart < 0.025 and sizes < 0.035 else 0)
 
             match = max((o for o in things if camera not in o["seen"]), key=alike, default=None)
             if match is not None and alike(match) > 0.35:
