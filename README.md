@@ -37,10 +37,10 @@ The first line of each block starts in the folder named in its comment.
     # terminal 1, from openpi-pytorch/: policy on GPU 0
     CUDA_VISIBLE_DEVICES=0 .venv/bin/python scripts/serve.py --config pi05_libero --host 127.0.0.1 --noise-scale 0
 
-    # terminal 2, from live_agent_loop/: simulator, rendering on GPU 1
+    # terminal 2, from robot-use-agent/: simulator, rendering on GPU 1
     ./run_libero.sh --case ketchup                     # or: --suite libero_goal --task-id 1
 
-    # terminal 3, from live_agent_loop/
+    # terminal 3, from robot-use-agent/
     cd agent && claude                                 # then: "Do the task."
 
 Or, instead of Claude, a local model through Ollama, stopped after 10 minutes:

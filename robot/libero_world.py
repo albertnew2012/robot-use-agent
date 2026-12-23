@@ -68,6 +68,22 @@ class LiberoWorld:
         size = np.linalg.norm(axis)
         return (axis / size if size > 1e-6 else np.array([1.0, 0.0, 0.0])), math.atan2(size, float(up[2]))
 
+    def lying_direction(self, name):
+        """Where the top of an object points now."""
+        axis, angle = self.lean(name)
+        return T.quat2mat(np.append(axis * math.sin(angle / 2), math.cos(angle / 2))) @ np.array([0.0, 0.0, 1.0])
+
+    def hand_direction(self):
+        """Where the fingers point."""
+        now = T.quat2mat(np.array(self.obs["robot0_eef_quat"])) @ T.quat2mat(self.start_quat).T
+        return now @ np.array([0.0, 0.0, -1.0])
+
+    def level_quat(self, name, heading):
+        """Hand orientation that stands a held object upright with the fingers pointing towards `heading`."""
+        quat = self.upright_quat(name)
+        way = T.quat2mat(quat) @ T.quat2mat(self.start_quat).T @ np.array([0.0, 0.0, -1.0])
+        return self.turned(quat, heading - math.atan2(way[1], way[0]))
+
     def turn_from_start(self, name):
         """How far a standing object is turned about the vertical, compared with the start."""
         r = T.quat2mat(self.start_obs[name + "_quat"]) @ T.quat2mat(self.obs[name + "_quat"]).T

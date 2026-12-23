@@ -44,7 +44,7 @@ def _rise(robot, name=None):
     return _go(robot, (x, y, max(z, robot.world.start_position[2] + (0.05 if name else 0.0))))
 
 
-def _grasp(robot, name):
+def _grasp(robot, name, allow=None):
     """Grasp an object from above, as its shape allows, and lift it. Returns the distance hand to object."""
     world = robot.world
     reach = _reach(robot, name)
@@ -66,6 +66,7 @@ def _grasp(robot, name):
             # After a miss, take a clearly different way to hold it.
             plans = [p for p in plans if all(np.linalg.norm(p["spot"] - q["spot"]) + 0.05 * abs(p["turn"] - q["turn"]) > 0.02 for q in tried)]
             plans = [p for p in plans if all(abs(p["turn"] - t) > 0.6 for t in missed_pose)]
+            plans = [p for p in plans if allow is None or allow(p)]
             if not plans:
                 break
             plan = plans[0]
@@ -154,9 +155,12 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
     _rise(robot)
 
 
-def _run(robot, name, body):
+def _run(robot, name, body, check=None):
     try:
         result, ok = body(), True
+        problem = check() if check else None
+        if problem:
+            result, ok = problem, False
     except Failed as e:
         result, ok = str(e), False
     report = robot.status()
@@ -173,7 +177,15 @@ def pick_and_place(robot, name, target):
             return answer
     name, target = found["name"], goal["name"]
 
+    def check():
+        now = robot.scene()["objects"][name]
+        if not any(spot.startswith(target) for spot in now["on_or_in"]):
+            return "%s ended up on: %s, not on or in %s" % (name, ", ".join(now["on_or_in"]), target)
+        if now["leans_degrees"] > 25:
+            return "%s is on or in %s, but leans %d degrees" % (name, target, now["leans_degrees"])
+
     def body():
+        _raise_if_fallen(robot, name)
         reach = _grasp(robot, name)
         world = robot.world
         regions = robot._on_sim(world.regions)
@@ -199,7 +211,73 @@ def pick_and_place(robot, name, target):
         _put(robot, name, reach, x, y, float(centre[2] - half[2]), along)
         return "let go of %s in %s; check the images" % (name, inside)
 
-    return _run(robot, name, body)
+    return _run(robot, name, body, check)
+
+
+def _clear_spot(robot, name, x, y, pull=0.7):
+    """The free spot of the table nearest to x, y that is also well within reach."""
+    world = robot.world
+    size = robot._on_sim(lambda: np.ptp(world.points(name)[:, :2], axis=0).max() / 2)
+    others = robot._on_sim(lambda: world.cloud([n for n in _names(robot) if n != name], 0.01))[:, :2]
+    others = others[np.unique(np.round(others / 0.01).astype(int), axis=0, return_index=True)[1]]
+    steps = [(x + i * 0.02, y + j * 0.02) for i in range(-14, 15) for j in range(-14, 15)]
+    steps = [s for s in steps if abs(s[1]) < 0.33 and -0.32 < s[0] < 0.2]
+    clear = [s for s in steps if np.hypot(others[:, 0] - s[0], others[:, 1] - s[1]).min() > size + 0.045]
+    if not clear:
+        raise Failed("no clear spot nearby; still holding " + name)
+    hx, hy = world.start_position[:2]
+    return min(clear, key=lambda s: math.hypot(s[0] - x, s[1] - y) + pull * math.hypot(s[0] - hx, s[1] - hy))
+
+
+def _raise_if_fallen(robot, name):
+    """Up to three tries: a slip leaves the object lying another way, which may be easier to handle."""
+    for last in (False, False, True):
+        if robot.lean_degrees(name) <= 50:
+            return
+        try:
+            _raise_fallen(robot, name)
+        except Failed:
+            robot.set_gripper(False)
+            robot.home()
+            if last:
+                raise
+
+
+def _raise_fallen(robot, name):
+    """Stand up an object that lies on its side: grasp it from above, turn the hand level, set it down."""
+    world = robot.world
+    robot.home()
+    top = robot._on_sim(lambda: world.lying_direction(name))
+    along = robot._on_sim(lambda: world.points(name) @ top)
+    # Hold it well above its foot, or the level hand would hit the table when setting it down.
+    reach = _grasp(robot, name, lambda p: p["spot"] @ top - along.min() > 0.05)
+    base = robot._on_sim(lambda: np.array(world.env.sim.data.get_body_xpos("robot0_base")[:2]))
+    x, y = _clear_spot(robot, name, base[0] + 0.58, base[1], 0.0)  # a level hand needs room behind it
+    out = math.atan2(y - base[1], x - base[0])
+    for swing in (0.0, 0.6, -0.6):  # the hand may point any way that the arm can reach
+        quat = robot._on_sim(lambda: world.level_quat(name, out + swing))
+        height = world.start_position[2]
+        _go(robot, (x, y, height), quat)
+        left = robot._on_sim(lambda: float(np.linalg.norm(world.turn_to(quat))))
+        if left < 0.2 and robot._on_sim(world.joint_margin) > 0.05:
+            break
+    robot._log({"raise": name, "swing": swing, "short_by": round(left, 2), "leans": robot.lean_degrees(name),
+                "at": [round(x, 2), round(y, 2)], "held": _held(robot, name, reach)})
+    if not _held(robot, name, reach):
+        raise Failed("lost %s while turning it upright" % name)
+    off = np.array([x, y]) - _where(robot, name)[:2]
+    here = _eef(robot)
+    _go(robot, (here[0] + off[0], here[1] + off[1], here[2]))
+    here = _eef(robot)
+    under = robot._on_sim(lambda: world.points(name)[:, 2].min())
+    _go(robot, (here[0], here[1], here[2] - (under - robot._on_sim(world.table_height)) + 0.004), None, 0.004)
+    before = robot.lean_degrees(name)
+    robot.set_gripper(False)
+    robot._log({"set_down": name, "leaned": before, "leans": robot.lean_degrees(name)})
+    away = robot._on_sim(world.hand_direction)
+    _go(robot, _eef(robot) - away * 0.1)
+    _rise(robot)
+    robot.home()
 
 
 def stand_up(robot, name, back=True):
@@ -211,33 +289,43 @@ def stand_up(robot, name, back=True):
         return found
     name = found["name"]
 
+    def check():
+        lean = robot.lean_degrees(name)
+        if lean > 20:
+            return "%s does not stand: it leans %d degrees" % (name, lean)
+
     def body():
         world = robot.world
+        _raise_if_fallen(robot, name)
         x, y, _ = _where(robot, name)
         reach = _grasp(robot, name)
         size = robot._on_sim(lambda: np.ptp(world.points(name)[:, :2], axis=0).max() / 2)
         others = robot._on_sim(lambda: world.cloud([n for n in _names(robot) if n != name], 0.01))[:, :2]
-        others = others[np.unique(np.round(others / 0.01).astype(int), axis=0, return_index=True)[1]]
         table = robot._on_sim(world.table_height)
-        steps = [(x + i * 0.02, y + j * 0.02) for i in range(-14, 15) for j in range(-14, 15)]
-        steps = [s for s in steps if abs(s[1]) < 0.33 and -0.32 < s[0] < 0.2]
         room = lambda s: np.hypot(others[:, 0] - s[0], others[:, 1] - s[1]).min()
-        clear = [s for s in steps if room(s) > size + 0.045]
-        if not clear:
-            raise Failed("no clear spot nearby; still holding " + name)
         first = world.start_obs[name + "_pos"]
         height = robot._on_sim(lambda: world.obs[name + "_pos"][2] - world.points(name)[:, 2].min())
         if back and room(first[:2]) > size + 0.01 and abs(first[2] - height - table) < 0.04:
             _put(robot, name, reach, first[0], first[1], table, None, True)
             robot.home()
             return "put back where it stood at the start, arm home"
-        hx, hy = world.start_position[:2]  # near where it was, but also well within reach
-        sx, sy = min(clear, key=lambda s: math.hypot(s[0] - x, s[1] - y) + 0.7 * math.hypot(s[0] - hx, s[1] - hy))
+        sx, sy = _clear_spot(robot, name, x, y)
         _put(robot, name, reach, sx, sy, table)
         robot.home()
         return "set down on a clear spot, arm home"
 
-    return _run(robot, name, body)
+    def body_twice():
+        try:
+            result = body()
+            if not check():
+                return result
+        except Failed:
+            pass
+        robot.set_gripper(False)  # slipped or fell over again: once more from the new situation
+        robot.home()
+        return body()
+
+    return _run(robot, name, body_twice, check)
 
 
 def _drawer(robot, name):
