@@ -238,6 +238,8 @@ def pick_and_place(robot, name, target):
         if "error" in answer:
             return answer
     name, target = found["name"], goal["name"]
+    if _is_furniture(robot, name):
+        return {"error": name + " is furniture: it cannot be picked up"}
 
     def check():
         now = robot.scene()["objects"][name]
@@ -362,6 +364,8 @@ def stand_up(robot, name, back=True):
     if "error" in found:
         return found
     name = found["name"]
+    if _is_furniture(robot, name):
+        return {"error": name + " is furniture: it cannot be picked up, and it has not fallen over"}
 
     def check():
         lean = robot.lean_degrees(name)
@@ -406,6 +410,10 @@ def stand_up(robot, name, back=True):
 def _look_at_drawer(robot, name):
     robot._on_sim(robot.world.look)
     return robot._on_sim(robot.world.drawers)[name]
+
+
+def _is_furniture(robot, name):
+    return bool(getattr(robot.world, "things", {}).get(name, {}).get("furniture"))
 
 
 def _drawer(robot, name):

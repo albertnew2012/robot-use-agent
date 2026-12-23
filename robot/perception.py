@@ -123,7 +123,7 @@ def shared(a, b, cell=0.015):
     return float(np.mean([tuple(k) in grown for k in np.round(a / cell).astype(int)]))
 
 
-def find(views, prompts, low, high, least=0.35):
+def find(views, prompts, low, high, plain=(), least=0.35):
     """All things matching the prompts: [{labels: {prompt: score}, points, seen: {camera: mask}}], merged over cameras.
     Only inside the box from low to high: the rest of the room does not matter."""
     things = []
@@ -147,6 +147,10 @@ def find(views, prompts, low, high, least=0.35):
                     cloud = _largest(cloud[inside])
                     if len(cloud) > 20:
                         here.append(dict(labels={prompt: score}, points=cloud, seen={camera: mask}))
+        # A plain thing that lies wholly inside a bigger outline is a part of it, such as the lining of a basket.
+        part = lambda t, o: (t["seen"][camera] & o["seen"][camera]).sum() > 0.9 * t["seen"][camera].sum() and \
+            o["seen"][camera].sum() > 1.6 * t["seen"][camera].sum()
+        here = [t for t in here if set(t["labels"]) - set(plain) or not any(part(t, o) for o in here if o is not t)]
         # An outline around several things at once says nothing new.
         around = lambda a, b: (a["seen"][camera] & b["seen"][camera]).sum() > 0.8 * b["seen"][camera].sum()
         here = [t for t in here if sum(around(t, o) for o in here if o is not t and set(o["labels"]) & set(t["labels"])) < 2]

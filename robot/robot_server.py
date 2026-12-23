@@ -239,6 +239,8 @@ class Robot:
                 if len(fits) == 1:
                     return {"name": fits[0], "position": self.world.locate(fits[0])[0]}
                 return {"error": "no single object has that name", "known_objects": names}
+            if name not in names:  # a nickname: answer with the real name
+                name = min((n for n in names if n in self.objects()), key=lambda n: np.linalg.norm(self.world.position(n) - pos), default=name)
             return {"name": name, "position": pos}
 
         return self._on_sim(read)
@@ -313,8 +315,12 @@ class Robot:
         """Camera mode: find things by description, and give each a name to refer to it by."""
         if not hasattr(self.world, "marked"):
             return {"error": "not needed: objects are already known by name, see scene"}
-        self._on_sim(lambda: self.world.look([str(t).lower().strip() for t in things]))
-        return self.scene()
+        words = [str(t).lower().strip().replace("_", " ") for t in things]
+        self._on_sim(lambda: self.world.look(words))
+        found = {w: ["%s (%d%% sure)" % (n, round(100 * s)) for s, n in sorted(
+            ((t["labels"].get(w, 0), n) for n, t in self.world.things.items()), reverse=True) if s > 0.35] or "nothing"
+            for w in words}
+        return dict(found=found, **self.scene())
 
     def marked(self):
         if not getattr(self.world, "pictures", None):

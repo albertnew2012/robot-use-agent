@@ -65,6 +65,10 @@ def fit(old, new):
     return best[1], best[0]
 
 
+# Always looked for at a first look, so that names are plain and stay the same whatever words the agent chooses.
+PLAIN = ("bottle", "can", "box", "carton", "bowl", "plate", "mug", "basket", "coffee pot", "book", "frying pan")
+
+
 class CameraWorld:
     hz, pos_scale, rot_scale = LiberoWorld.hz, LiberoWorld.pos_scale, LiberoWorld.rot_scale
     low, high, empty_width = LiberoWorld.low, LiberoWorld.high, LiberoWorld.empty_width
@@ -101,14 +105,23 @@ class CameraWorld:
     # ---- looking ----
     def look(self, prompts=()):
         """Take pictures and find things again, plus anything newly asked for."""
+        if prompts and not self.prompts:
+            prompts = PLAIN + tuple(prompts)
         self.new_words = any(p not in self.prompts for p in prompts)
         self.prompts += [p for p in prompts if p not in self.prompts]
         if not self.prompts:
             return
+        # A quick look asks only for the names in use; if something is missing, look again with every word.
+        words = self.prompts if self.new_words else sorted({t["label"] for t in self.things.values()})
+        self._look(words)
+        if words != self.prompts and any(t["lost"] for t in self.things.values()):
+            self._look(self.prompts)
+
+    def _look(self, words):
         views = self._capture()
         self.pictures = {k: v[0] for k, v in views.items()}
         self.seen_points = {k: v[1].astype(np.float32) for k, v in views.items()}
-        found = perception.find(views, self.prompts, self.near, self.far)
+        found = perception.find(views, words, self.near, self.far, PLAIN)
         for f in found:
             f["colour"] = np.mean([self.pictures[c][m].mean(0) for c, m in f["seen"].items()], axis=0) / 255
         self._update(found)
@@ -146,7 +159,7 @@ class CameraWorld:
             size = np.sort(np.ptp(t["first"], axis=0))
             for j, f in enumerate(found):
                 biggest = np.linalg.norm(np.ptp(t["first"], axis=0))
-                if t["label"] in f["labels"] and np.ptp(f["points"], axis=0).max() < 1.25 * biggest + 0.01:
+                if set(t["labels"]) & set(f["labels"]) and np.ptp(f["points"], axis=0).max() < 1.25 * biggest + 0.01:
                     cost[i, j] = (0.5 * np.linalg.norm(_middle(self.points(n)) - _middle(f["points"]))
                                   + 1.0 * np.linalg.norm(t["colour"] - f["colour"])
                                   + 2.0 * np.linalg.norm(size - np.sort(np.ptp(f["points"], axis=0))))
@@ -158,6 +171,11 @@ class CameraWorld:
             if cost[i, j] < 1.2:
                 t, f = self.things[old[i]], found[j]
                 used.add(j)
+                for k, v in f["labels"].items():
+                    t["labels"][k] = max(v, t["labels"].get(k, 0))
+                if t["furniture"]:  # does not move or fall: an open drawer only changes how it looks
+                    t["seen"], t["lost"] = f["seen"], False
+                    continue
                 still = len(t["points"]) and np.linalg.norm(_middle(t["points"]) - _middle(f["points"])) < 0.006
                 # Partly hidden: if what is seen fits the place and shape we expect, keep the full known shape. Expected is
                 # where it was last seen, or where the hand has just let go of it.
@@ -183,17 +201,18 @@ class CameraWorld:
                     self.hold = (old[i],) + self._hand()  # seen in the hand: follow it from here
         for i, n in enumerate(old):
             if n not in [old[a] for a, b in zip(rows, columns) if cost[a, b] < 1.2]:
-                self.things[n]["lost"] = True  # hidden or gone: keep the last known place
+                self.things[n]["lost"] = not self.things[n]["furniture"]  # hidden or gone: keep the last known place
         for j, f in enumerate(found):
             if j in used or any(perception.shared(f["points"], self.points(n)) > 0.3 for n in old
                                 if not self.things[n]["lost"]):
                 continue  # known already, or a mix-up of known things standing close together
             if self.things and len(f["seen"]) < 2 and not self.new_words:
                 continue  # one camera alone may be wrong; at a first look it is worth a name
-            label = max(f["labels"], key=f["labels"].get)
+            label = max(f["labels"], key=lambda k: f["labels"][k] + (0.1 if k in PLAIN else 0))
             stem = label.replace(" ", "_")
             n = "%s_%d" % (stem, 1 + sum(k.rsplit("_", 1)[0] == stem for k in self.things))
-            self.things[n] = dict(label=label, colour=f["colour"], points=f["points"], first=f["points"], seen=f["seen"],
+            self.things[n] = dict(label=label, labels=dict(f["labels"]), furniture=bool(np.prod(np.ptp(f["points"], axis=0)) > 0.0055),
+                                  colour=f["colour"], points=f["points"], first=f["points"], seen=f["seen"],
                                   first_at=_middle(f["points"]), rot=np.eye(3), gap=0.0, lost=False)
 
     def _surroundings(self, views):
@@ -374,7 +393,8 @@ class CameraWorld:
             flat = p[:, :2] - p[:, :2].mean(0)
             _, axes = np.linalg.eigh(flat.T @ flat)
             way = np.append(axes[:, 0], 0.0)
-            behind = self.scene[np.linalg.norm(self.scene[:, :2] - at[:2], axis=1) < 0.2]
+            around = self.every[(self.every[:, 2] > self.table + 0.02) & (np.abs(self.every[:, 2] - at[2]) < 0.05)]
+            behind = around[np.linalg.norm(around[:, :2] - at[:2], axis=1) < 0.2]
             if len(behind) and (behind.mean(0) - at) @ way > 0:
                 way = -way
             seen.append((n, at, way))
@@ -406,6 +426,11 @@ class CameraWorld:
         names, regions = self.names(), self.regions()
         key = name.strip().replace(" ", "_")
         everything = names + sorted(regions)
+        if key not in names and key not in regions:  # a nickname, if it fits one thing clearly best
+            word = name.strip().replace("_", " ").lower()
+            fits = sorted(((t["labels"].get(word, 0), n) for n, t in self.things.items()), reverse=True)
+            if fits and fits[0][0] > 0.4 and (len(fits) == 1 or fits[1][0] < fits[0][0] - 0.25):
+                key = fits[0][1]
         if key in regions:
             return [round(float(v), 3) for v in regions[key][0]], everything
         if key not in names:

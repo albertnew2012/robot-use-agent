@@ -58,8 +58,9 @@ def scene_with_marks(report: dict) -> list:
 
 @mcp.tool()
 def look_for(things: list[str]) -> list:
-    """Find things with the cameras, by short plain descriptions of what they look like: "bottle", "bowl", "metal pot",
-    "small blue box". Similar things get numbers, such as bottle_1 and bottle_2. Returns their measured positions and
+    """Find things with the cameras, by short plain descriptions of what they look like: "stove burner", "drawer handle",
+    "organizer". Common things (bottle, can, box, bowl, plate, mug, basket, coffee pot, book) are always searched.
+    Similar things get numbers, such as bottle_1 and bottle_2. Returns their measured positions and
     the picture with names drawn on, so that you can tell which is which. Names stay the same in later looks."""
     return scene_with_marks(call("look", things=things))
 

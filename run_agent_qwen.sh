@@ -5,7 +5,9 @@
 set -e
 cd "$(dirname "$0")/agent"
 MODEL="${MODEL:-qwen3.8-agent}"
-export ANTHROPIC_BASE_URL=http://localhost:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY=
+# Through agent_proxy.py, which keeps the model's cache usable; without it every step rereads the whole conversation.
+(exec 3<>/dev/tcp/127.0.0.1/11500) 2>/dev/null || { nohup python3 ../agent_proxy.py > /dev/null 2>&1 & sleep 1; }
+export ANTHROPIC_BASE_URL=http://localhost:11500 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY=
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 MAX_THINKING_TOKENS=0   # ask for as little thinking as possible
 exec timeout "${LIMIT:-600}" claude -p "${1:-Do the task.}" --model "$MODEL" --effort low --tools Skill --allowedTools "mcp__robot Skill" \

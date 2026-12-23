@@ -7,9 +7,9 @@ what an agent can do from those, so do not read the server code or its logs.
 ## Loop
 1. **Observe**: `get_task`, `get_image`, `check_scene`. Remember which object stands where at the start:
    the task may name an object by its place ("the bowl on the box"). If the task says objects are found with
-   cameras, first `look_for` everything on the table by plain looks, all in one call, for example
-   ["bottle", "can", "basket"]. Read the labels in the picture to decide which name is the object you need.
-   Include furniture that matters: "stove burner", "drawer handle" for drawers, "organizer" for a caddy.
+   cameras, `look_for` once at the start: common things (bottle, can, box, bowl, plate, mug, basket, coffee pot, book)
+   are always searched, so only add furniture that matters: "stove burner", "drawer handle", "organizer", "microwave".
+   Use the names it gives back, such as can_1, and read the labels in the picture to decide which one you need.
    Do this before the policy moves anything: later looks are compared with this first one.
 2. **Reason**: what must be true at the end, in terms of `check_scene`? Which object, on or in what?
 3. **Act**: `wam_act` with the task sentence, word for word. The policy always goes first; programs are for repairs.
