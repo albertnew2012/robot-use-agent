@@ -129,7 +129,7 @@ class LiberoWorld:
         e, sim = self.env.env, self.env.sim
         out = {}
         for name, site in e.object_sites_dict.items():
-            if not name.endswith("_region") or name not in sim.model.site_names:
+            if not name.endswith(("_region", "_top_side")) or name not in sim.model.site_names:
                 continue
             if not any(name.startswith(n) for n in list(e.fixtures_dict) + list(e.objects_dict)):
                 continue  # start areas on the table, not real places

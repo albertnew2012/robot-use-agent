@@ -214,7 +214,8 @@ def pick_and_place(robot, name, target):
         now = robot.scene()["objects"][name]
         if not any(spot.startswith(target) for spot in now["on_or_in"]):
             return "%s ended up on: %s, not on or in %s" % (name, ", ".join(now["on_or_in"]), target)
-        if now["leans_degrees"] > 25:
+        inside = any(spot.endswith("_contain_region") for spot in now["on_or_in"])  # in a basket it may lie as it likes
+        if now["leans_degrees"] > 25 and not inside:
             return "%s is on or in %s, but leans %d degrees" % (name, target, now["leans_degrees"])
 
     def body():

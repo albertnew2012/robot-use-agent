@@ -219,7 +219,7 @@ class Robot:
             pos, names = self.world.locate(name)
             if pos is None:  # accept a shorter name when only one object fits it
                 fits = [n for n in names if name.lower().strip().replace(" ", "_") in n]
-                fits = [n for n in fits if not n.endswith("_region")] or fits
+                fits = [n for n in fits if not n.endswith(("_region", "_side"))] or fits
                 if len(fits) == 1:
                     return {"name": fits[0], "position": self.world.locate(fits[0])[0]}
                 return {"error": "no single object has that name", "known_objects": names}
