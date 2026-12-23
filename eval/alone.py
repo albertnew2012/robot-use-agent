@@ -3,6 +3,7 @@
     see eval/run_alone.sh;  arguments: cases.json out_folder policy_port seconds cameras(0/1) case [case ...]
 """
 import json
+import os
 import pathlib
 import sys
 import time
@@ -21,7 +22,7 @@ for name in sys.argv[6:]:
     c, folder = cases[name], out / name
     folder.mkdir(parents=True, exist_ok=True)
     robot = robot_server.Robot(lambda: World(c["suite"], c["task_id"], c["episode"], c["resets"],
-                                             sentence=c.get("task"), port=port), 20, folder, record=False)
+                                             sentence=c.get("task"), port=port, policy=os.environ.get("POLICY", "pi05")), 20, folder, record=False)
     robot.ready.wait()
     if robot.error:
         print(name, "ERROR", robot.error, flush=True)

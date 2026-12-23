@@ -500,6 +500,7 @@ def main():
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--policy-port", type=int, default=8000)
     ap.add_argument("--cameras", action="store_true", help="libero only: find objects with SAM 3 and depth cameras")
+    ap.add_argument("--policy", choices=["pi05", "groot"], default="pi05", help="libero only: which policy answers")
     ap.add_argument("--curobo", action="store_true", help="libero only: plan long moves with cuRobo (robot/curobo_server.py)")
     ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
     ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
@@ -528,7 +529,8 @@ def main():
             from libero_world import LiberoWorld as World
 
         def make():
-            return World(args.suite, args.task_id, args.episode, args.resets, sentence=args.task, port=args.policy_port)
+            return World(args.suite, args.task_id, args.episode, args.resets, sentence=args.task, port=args.policy_port,
+                         policy=args.policy)
 
     run_dir = pathlib.Path("runs") / (time.strftime("%Y%m%d-%H%M%S") + "-%d" % args.port)
     run_dir.mkdir(parents=True, exist_ok=True)

@@ -34,7 +34,8 @@ class LiberoWorld:
     empty_width = 0.0035
     low, high = np.array([-1.0, -1.0, 0.0]), np.array([1.0, 1.0, 1.8])
 
-    def __init__(self, suite="libero_goal", task_id=0, episode=0, resets=1, seed=7, sentence=None, host="127.0.0.1", port=8000):
+    def __init__(self, suite="libero_goal", task_id=0, episode=0, resets=1, seed=7, sentence=None, host="127.0.0.1", port=8000,
+                 policy="pi05"):
         bench = benchmark.get_benchmark_dict()[suite]()
         task = bench.get_task(task_id)
         bddl = pathlib.Path(get_libero_path("bddl_files")) / task.problem_folder / task.bddl_file
@@ -55,6 +56,7 @@ class LiberoWorld:
         self.start_quat = np.array(self.obs["robot0_eef_quat"])
         self.start_obs = {k: np.array(v) for k, v in self.obs.items() if k.endswith(("_quat", "_pos"))}
         self.start_joints = self.joints()
+        self.policy_kind = policy
         self.host, self.port, self.shapes = host, port, {}
 
     # ---- what the programs need to know; cameras.py answers the same questions from pictures ----
@@ -372,7 +374,7 @@ class LiberoWorld:
         return False  # not implemented for LIBERO
 
     def make_policy(self):
-        return Pi05Policy(self, self.host, self.port)
+        return {"pi05": Pi05Policy, "groot": GrootPolicy}[self.policy_kind](self, self.host, self.port)
 
 
 def _rotation(target, start):
@@ -416,7 +418,8 @@ class PolicyClient:
 
 
 class Pi05Policy:
-    REPLAN = 5
+    REPLAN = 5  # actions used from each answer, as in the policy's own evaluation
+    prep = staticmethod(_prep)
 
     def __init__(self, world, host, port):
         self.world = world
@@ -437,11 +440,17 @@ class Pi05Policy:
             )
             chunk = self.client.infer(
                 {
-                    "observation/image": _prep(obs["agentview_image"]),
-                    "observation/wrist_image": _prep(obs["robot0_eye_in_hand_image"]),
+                    "observation/image": self.prep(obs["agentview_image"]),
+                    "observation/wrist_image": self.prep(obs["robot0_eye_in_hand_image"]),
                     "observation/state": state,
                     "prompt": prompt,
                 }
             )
             self.plan.extend(chunk[: self.REPLAN])
         return self.plan.popleft()
+
+
+class GrootPolicy(Pi05Policy):
+    """GR00T N1.7 from robot/groot_server.py: the same protocol, but full 256 pixel pictures and 8 actions at a time."""
+    REPLAN = 8
+    prep = staticmethod(lambda img: np.ascontiguousarray(img[::-1, ::-1]))
