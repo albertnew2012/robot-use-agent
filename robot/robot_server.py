@@ -240,7 +240,8 @@ class Robot:
                     return {"name": fits[0], "position": self.world.locate(fits[0])[0]}
                 return {"error": "no single object has that name", "known_objects": names}
             if name not in names:  # a nickname: answer with the real name
-                name = min((n for n in names if n in self.objects()), key=lambda n: np.linalg.norm(self.world.position(n) - pos), default=name)
+                real = min((n for n in names if n in self.objects()), key=lambda n: np.linalg.norm(self.world.position(n) - pos), default=name)
+                return {"name": real, "position": pos}
             return {"name": name, "position": pos}
 
         return self._on_sim(read)
@@ -317,8 +318,9 @@ class Robot:
             return {"error": "not needed: objects are already known by name, see scene"}
         words = [str(t).lower().strip().replace("_", " ") for t in things]
         self._on_sim(lambda: self.world.look(words))
+        unknown = "nothing goes by this word; it may be among the objects under another name"
         found = {w: ["%s (%d%% sure)" % (n, round(100 * s)) for s, n in sorted(
-            ((t["labels"].get(w, 0), n) for n, t in self.world.things.items()), reverse=True) if s > 0.35] or "nothing"
+            ((t["labels"].get(w, 0), n) for n, t in self.world.things.items()), reverse=True) if s > 0.35] or unknown
             for w in words}
         return dict(found=found, **self.scene())
 

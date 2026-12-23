@@ -231,6 +231,14 @@ def _run(robot, name, body, check=None):
                 gripper_width=report["gripper_width"], sim_time=report["sim_time"])
 
 
+def _all_round(robot, name, above=-1.0):
+    """Outline of a thing from above, one point per cm. Cameras may not see its back: near its foot, assume it is like
+    the front."""
+    p = robot._on_sim(lambda: robot.world.cloud([name], 0.01))
+    p, foot = p[p[:, 2] > above][:, :2], robot._on_sim(lambda: robot.world.foot(name))[:2]
+    return np.concatenate([p, 2 * foot - p[np.linalg.norm(p - foot, axis=1) < 0.05]])
+
+
 def pick_and_place(robot, name, target):
     """Put an object on or into a target: another object, or a named region of a fixture."""
     found, goal = robot.locate(name), robot.locate(target)
@@ -241,11 +249,21 @@ def pick_and_place(robot, name, target):
     if _is_furniture(robot, name):
         return {"error": name + " is furniture: it cannot be picked up"}
 
+    before = robot.scene()["objects"]
+
     def check():
-        now = robot.scene()["objects"][name]
+        everything = robot.scene()["objects"]
+        now = everything[name]
+        for n, was in before.items():  # did it knock something else off?
+            new = everything.get(n)
+            if n in (name, target) or not new or "handle" in n or "held" in was["on_or_in"][0]:
+                continue
+            if new["leans_degrees"] - was["leans_degrees"] > 30 or math.dist(new["position"], was["position"]) > 0.05:
+                return "%s was put down, but %s was pushed away: it now is on %s and leans %d degrees" % (
+                    name, n, ", ".join(new["on_or_in"]), new["leans_degrees"])
         if not any(spot.startswith(target) for spot in now["on_or_in"]):
             return "%s ended up on: %s, not on or in %s" % (name, ", ".join(now["on_or_in"]), target)
-        inside = any(spot.endswith("_contain_region") for spot in now["on_or_in"])  # in a basket it may lie as it likes
+        inside = any(spot.endswith(("_contain_region", "_inside")) for spot in now["on_or_in"])  # in a basket it may lie as it likes
         tall = robot._on_sim(lambda: np.ptp(robot.world.points(name), axis=0).max()) > 0.1  # a flat box may lie as it falls
         if now["leans_degrees"] > 25 and not inside and tall:
             return "%s is on or in %s, but leans %d degrees" % (name, target, now["leans_degrees"])
@@ -268,14 +286,14 @@ def pick_and_place(robot, name, target):
             floor = float(near[:, 2].max()) if len(near) else float(surface[:, 2].max() if half[2] < 0.02 else z)
         x, y = centre[0], centre[1]
         foot = robot._on_sim(lambda: world.foot(name))
-        mine = robot._on_sim(lambda: world.cloud([name], 0.01))[:, :2] - foot
+        mine = _all_round(robot, name) - foot
         others = [n for n in robot.objects() if n not in (name, target) and not n.startswith("drawer_handle")]
-        around = robot._on_sim(lambda: world.cloud(others, 0.01))
-        around = around[(np.linalg.norm(around[:, :2] - centre[:2], axis=1) < max(half[:2]) + 0.15) & (around[:, 2] > floor + 0.01)]
-        around = around[:, :2]
+        around = [_all_round(robot, n, floor + 0.01) for n in others]
+        around = np.concatenate(around) if around else np.zeros((0, 2))
+        around = around[np.linalg.norm(around - centre[:2], axis=1) < max(half[:2]) + 0.15]
         close = len(around) and np.all(np.abs(around - centre[:2]) < half[:2] + 0.03, axis=1).any()
         if close:  # share the place: near the middle, but with room for the real outlines
-            inner = np.maximum(half[:2] - 0.015, 0)
+            inner = np.maximum(half[:2] - (0.003 if half[2] < 0.01 else 0.015), 0)  # a flat place has no walls
             grid = [centre[:2] + inner * [a, b] for a in np.linspace(-1, 1, 9) for b in np.linspace(-1, 1, 9)]
             room = [np.min(np.linalg.norm((mine + g)[:, None] - around[None], axis=2)) for g in grid]
             x, y = max(zip(room, grid), key=lambda t: min(t[0], 0.03) - 0.1 * np.linalg.norm(t[1] - centre[:2]))[1]
@@ -430,12 +448,25 @@ def _drawer_report(robot, name, ok, result):
                 gripper_width=report["gripper_width"], sim_time=report["sim_time"])
 
 
-def _reach_sideways(robot, point, way, flat, back):
-    """Come to `back` metres in front of a point from above, hand level, looking at it."""
+def _in_front(robot, d):
+    """For a drawer that did not move: the things standing where the hand has to come in, as words to add."""
+    across, found = np.array([-d["way"][1], d["way"][0], 0.0]), []
+    for n in robot.objects():
+        if n == d.get("thing") or "handle" in n or _is_furniture(robot, n):
+            continue
+        p = robot._on_sim(lambda: robot.world.points(n)) - d["handle"]
+        out, side = p @ d["way"], p @ across
+        if np.any((out > 0.01) & (out < 0.2) & (np.abs(side) < 0.07) & (np.abs(p[:, 2]) < 0.1)):
+            found.append(n)
+    return "; in front of it, in the way of the hand: " + ", ".join(found) if found else ""
+
+
+def _reach_sideways(robot, point, way, flat, back, slant=0.0):
+    """Come to `back` metres in front of a point from above, looking at it: hand level, or slanting down."""
     world = robot.world
     front = point + way * back
     hover = np.array([front[0], front[1], world.start_position[2]])
-    for quat in robot._on_sim(lambda: world.facing(-way, flat)):  # the same reach with the hand either way round
+    for quat in robot._on_sim(lambda: world.facing(np.array([0, 0, -slant]) - way, flat)):  # the same reach with the hand either way round
         _go(robot, hover, quat)
         if np.linalg.norm(_eef(robot) - hover) < 0.03 and robot._on_sim(world.joint_margin) > 0.15:
             break
@@ -461,16 +492,20 @@ def close_drawer(robot, name):
     if not name:
         return {"error": "no single drawer has that name", "drawers": sorted(drawers)}
     d, world = drawers[name], robot.world
+    if d["open"] < 0.015:
+        return _drawer_report(robot, name, True, "%s was already shut" % name)
     robot.home()
     robot.set_gripper(True)
-    quat = _reach_sideways(robot, d["handle"], d["way"], True, 0.07)
+    low = d["handle"][2] - robot._on_sim(world.table_height) < 0.08  # a level hand would touch the table
+    quat = _reach_sideways(robot, d["handle"], d["way"], True, 0.07, 1.0 if low else 0.0)
     _go(robot, d["handle"] - d["way"] * (d["open"] * d["travel"] + 0.01), quat, 0.005)
     _go(robot, _eef(robot) + d["way"] * 0.08, quat)
     robot.set_gripper(False)
     _rise(robot)
     robot.home()
-    now = _look_at_drawer(robot, name)["open"]
-    return _drawer_report(robot, name, now < 0.1, "%s is now %d%% open" % (name, round(100 * now)))
+    d = _look_at_drawer(robot, name)
+    now, why = d["open"], _in_front(robot, d) if d["open"] >= 0.1 else ""
+    return _drawer_report(robot, name, now < 0.1, "%s is now %d%% open%s" % (name, round(100 * now), why))
 
 
 def open_drawer(robot, name):
@@ -482,6 +517,8 @@ def open_drawer(robot, name):
     blocking = [n for n, d in drawers.items() if n != name and d["open"] > 0.1]
     if blocking:
         return _drawer_report(robot, name, False, "close first, it is in the way: " + ", ".join(blocking))
+    if drawers[name]["open"] > 0.9:
+        return _drawer_report(robot, name, True, "%s was already open" % name)
     for back_off in (0.0, 0.008):
         d = robot._on_sim(world.drawers)[name]
         robot.home()
@@ -498,7 +535,8 @@ def open_drawer(robot, name):
         now = _look_at_drawer(robot, name)["open"]
         if now > 0.85:
             break
-    return _drawer_report(robot, name, now > 0.85, "%s is now %d%% open" % (name, round(100 * now)))
+    why = _in_front(robot, robot._on_sim(world.drawers)[name]) if now <= 0.85 else ""
+    return _drawer_report(robot, name, now > 0.85, "%s is now %d%% open%s" % (name, round(100 * now), why))
 
 
 def _names(robot):

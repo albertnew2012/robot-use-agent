@@ -264,10 +264,13 @@ class LiberoWorld:
         return out
 
     def facing(self, way, flat):
-        """Hand orientations for reaching sideways along `way`. The fingers open sideways if flat, else up and down."""
+        """Hand orientations for reaching along `way`, level or slanting down. The fingers open sideways if flat, else
+        up and down."""
         a0, c0 = np.array([0.0, 0, -1]), np.array([0.0, 1, 0])
         frame = lambda a, c: np.stack([a, c, np.cross(a, c)], 1)
-        side = np.cross([0.0, 0, 1], way) if flat else np.array([0.0, 0, 1])
+        way = np.asarray(way, dtype=float) / np.linalg.norm(way)
+        side = np.cross([0.0, 0, 1], way) if flat else np.array([0.0, 0, 1]) - way[2] * way
+        side = side / np.linalg.norm(side)
         options = [T.quat_multiply(T.mat2quat(frame(way, c) @ frame(a0, c0).T), self.start_quat) for c in (side, -side)]
         return sorted(options, key=lambda q: round(float(np.linalg.norm(_rotation(q, self.start_quat))), 1))
 

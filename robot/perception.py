@@ -91,6 +91,24 @@ def _largest(points, cell=0.012):
     return points[seen[back.ravel()] == best[1]]
 
 
+def _without_mirror_image(cloud):
+    """A shiny surface shows things upside down, and the outline often takes that in, or the surface itself. Such points
+    have the depth of the surface: a low flat patch that sticks out beyond the upper part of the thing."""
+    height, low = np.ptp(cloud[:, 2]), cloud[:, 2].min()
+    upper = cloud[cloud[:, 2] > low + 0.4 * height]
+    if height < 0.03 or np.prod(np.ptp(upper, axis=0)) > 0.003:  # flat, or furniture
+        return cloud
+    out = np.any((cloud[:, :2] < upper[:, :2].min(0) - 0.01) | (cloud[:, :2] > upper[:, :2].max(0) + 0.01), axis=1)
+    out &= cloud[:, 2] < low + 0.35 * height
+    if out.sum() < 10:
+        return cloud
+    patch = cloud[out & (np.abs(cloud[:, 2] - np.median(cloud[out, 2])) < 0.004)]
+    if len(np.unique((patch[:, :2] / 0.01).round().astype(int), axis=0)) < 15:  # cm2; a handle is smaller
+        return cloud
+    inside = ~out & (cloud[:, 2] > np.median(patch[:, 2]) - 0.004)  # what stands on that surface cannot be below it
+    return _largest(cloud[inside])
+
+
 def _shrink(mask, n=2):
     for _ in range(n):
         mask = mask & np.roll(mask, 1, 0) & np.roll(mask, -1, 0) & np.roll(mask, 1, 1) & np.roll(mask, -1, 1)
@@ -145,6 +163,7 @@ def find(views, prompts, low, high, plain=(), least=0.35):
                     if inside.sum() < 20 or inside.mean() < 0.6:
                         continue
                     cloud = _largest(cloud[inside])
+                    cloud = _without_mirror_image(cloud) if len(cloud) > 20 else cloud
                     if len(cloud) > 20:
                         here.append(dict(labels={prompt: score}, points=cloud, seen={camera: mask}))
         # A plain thing that lies wholly inside a bigger outline is a part of it, such as the lining of a basket.

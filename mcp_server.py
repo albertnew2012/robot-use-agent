@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 
 from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 ROBOT = os.environ.get("ROBOT_URL", "http://127.0.0.1:8900")
 mcp = MCPServer("robot")
@@ -19,9 +20,9 @@ def call(method: str, **args) -> dict:
         with urllib.request.urlopen(request, timeout=150) as response:
             return json.load(response)
     except urllib.error.HTTPError as e:
-        raise RuntimeError(e.read().decode()) from e
+        raise ToolError(e.read().decode()) from e  # only a ToolError's text reaches the agent
     except urllib.error.URLError as e:
-        raise RuntimeError(f"robot server not reachable at {ROBOT}: {e.reason}") from e
+        raise ToolError(f"robot server not reachable at {ROBOT}: {e.reason}") from e
 
 
 def pictures() -> list:
@@ -87,7 +88,8 @@ def mark_place(name: str, x: float, y: float) -> dict:
 @mcp.tool()
 def check_scene() -> list:
     """Measured list of every object: its position, how far it leans, and what it stands on or in, plus how far
-    each drawer is open and the names of the places. Use it to check a result: small errors do not show in images."""
+    each drawer is open and the names of the places, such as basket_1_contain_region or drawer_top_inside.
+    Use it to check a result: small errors do not show in images."""
     return scene_with_marks(call("scene"))
 
 

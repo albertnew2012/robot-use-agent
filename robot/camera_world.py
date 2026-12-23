@@ -211,7 +211,9 @@ class CameraWorld:
             label = max(f["labels"], key=lambda k: f["labels"][k] + (0.1 if k in PLAIN else 0))
             stem = label.replace(" ", "_")
             n = "%s_%d" % (stem, 1 + sum(k.rsplit("_", 1)[0] == stem for k in self.things))
-            self.things[n] = dict(label=label, labels=dict(f["labels"]), furniture=bool(np.prod(np.ptp(f["points"], axis=0)) > 0.0055),
+            size = np.ptp(f["points"], axis=0)
+            fixed = np.prod(size) > 0.0055 or size[2] < 0.008 and size[:2].max() > 0.08  # big, or flat like a burner
+            self.things[n] = dict(label=label, labels=dict(f["labels"]), furniture=bool(fixed),
                                   colour=f["colour"], points=f["points"], first=f["points"], seen=f["seen"],
                                   first_at=_middle(f["points"]), rot=np.eye(3), gap=0.0, lost=False)
 
@@ -381,6 +383,23 @@ class CameraWorld:
                 floor = np.percentile(inner[:, 2], 10)
                 size = np.array([0.75 * half[0], 0.75 * half[1], (high[2] - floor) / 2])
                 out[n + "_contain_region"] = (np.array([middle[0], middle[1], (high[2] + floor) / 2]), size)
+        for n, d in self.drawers().items():  # inside of a drawer that is open
+            deep = d["open"] * d["travel"]
+            if deep < 0.08:
+                continue
+            across, p = np.array([-d["way"][1], d["way"][0], 0.0]), self.every - d["handle"]
+            back, side = -(p @ d["way"]), p @ across
+            front = (back > 0.02) & (back < 0.06) & (np.abs(p[:, 2]) < 0.03) & (np.abs(side) < 0.2)
+            inner = (back > 0.06) & (back < deep) & (np.abs(side) < 0.05) & (p[:, 2] < 0.05) & (p[:, 2] > -0.08)
+            if front.sum() < 10 or inner.sum() < 10:
+                continue
+            left, right = np.percentile(side[front], [2, 98])
+            floor, top = np.percentile(p[inner, 2], 10), np.percentile(p[front, 2], 98)
+            if top - floor < 0.015:
+                continue
+            middle = d["handle"] - d["way"] * (0.05 + deep) / 2 + across * (left + right) / 2 + [0, 0, (floor + top) / 2]
+            size = np.abs(d["way"]) * (deep - 0.05) / 2 + np.abs(across) * 0.4 * (right - left) + [0, 0, (top - floor) / 2]
+            out[n + "_inside"] = (middle, size)
         return out
 
     def drawers(self):
@@ -395,18 +414,22 @@ class CameraWorld:
             way = np.append(axes[:, 0], 0.0)
             around = self.every[(self.every[:, 2] > self.table + 0.02) & (np.abs(self.every[:, 2] - at[2]) < 0.05)]
             behind = around[np.linalg.norm(around[:, :2] - at[:2], axis=1) < 0.2]
-            if len(behind) and (behind.mean(0) - at) @ way > 0:
-                way = -way
-            seen.append((n, at, way))
+            vote = (behind.mean(0) - at) @ way if len(behind) else 0.0  # where the furniture is, seen along `way`
+            seen.append((n, at, way, vote))
         columns = []  # handles above each other, in line and facing the same way: one cabinet
-        for n, at, way in sorted(seen, key=lambda h: -h[1][2]):
+        for n, at, way, vote in sorted(seen, key=lambda h: -h[1][2]):
             across = np.array([-way[1], way[0], 0.0])
             for c in columns:
-                if way @ c[0][2] > 0.9 and abs((at - c[0][1]) @ across) < 0.05 and np.linalg.norm(at - c[0][1]) < 0.4:
-                    c.append((n, at, way))
+                same = way @ c[0][2]
+                if abs(same) > 0.9 and abs((at - c[0][1]) @ across) < 0.05 and np.linalg.norm(at - c[0][1]) < 0.4:
+                    c.append((n, at, way * np.sign(same), vote * np.sign(same)))
                     break
             else:
-                columns.append([(n, at, way)])
+                columns.append([(n, at, way, vote)])
+        # The whole stack faces one way: a single handle, such as that of an open drawer, can be misjudged.
+        columns = [[(n, at, way if sum(h[3] for h in c) <= 0 else -way) for n, at, way, _ in c] for c in columns]
+        if any(len(c) > 1 for c in columns):  # beside a stack of drawers a lone handle is most likely something else
+            columns = [c for c in columns if len(c) > 1]
         out = {}
         for i, c in enumerate(columns):
             words = {1: ["only"], 2: ["top", "bottom"], 3: ["top", "middle", "bottom"]}.get(

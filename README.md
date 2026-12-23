@@ -5,7 +5,9 @@ of the GR00T 2 pipeline, sized for study.
 
 ```
 agent (Claude Code) --MCP--> mcp_server.py --HTTP--> robot/robot_server.py --> world + policy
-   agent/*.md                 tools                  one simulator thread      mock | LIBERO + pi0.5
+   agent/*.md                 tools                  one simulator thread      mock | LIBERO + pi0.5 or GR00T N1.7
+                                                              |
+                                                              +--> SAM 3 (finds things), cuRobo (plans arm paths)
 ```
 
 ## Run it (mock world, no GPU)
@@ -20,6 +22,7 @@ Approve the `robot` MCP server when asked. `agent/.mcp.json` starts it with `.ve
 Codex and other MCP agents work too: point them at `mcp_server.py` and give them `agent/AGENTS.md`.
 
 No LLM at hand? `.venv/bin/python test_loop.py` plays a scripted agent through the same MCP tools.
+`test_tools.py` calls every tool once, on any world, and marks the ones that break.
 Restart the robot server to reset the world.
 
 While it runs, from a third terminal:
@@ -70,6 +73,39 @@ agent asks for things by their looks (`look_for`), sees names drawn on the pictu
 The simulator's truth is then used only for the score. LIBERO's three spare cameras are moved to look at the table from
 above and from both sides; pi0.5 keeps its own two.
 
+### Planning arm paths with cuRobo
+
+By default the arm moves in straight lines. With `--curobo` the long moves (to a grasp, while carrying, back home) are
+planned around everything the cameras or the simulator see, as boxes 2 cm high; a held object counts as part of the
+arm. If cuRobo finds no path, the straight line is used, and the log says so. The last centimetres of a grasp or a
+release are always straight.
+
+    # once
+    git clone https://github.com/NVlabs/curobo third_party/curobo && git -C third_party/curobo checkout 6ff3042
+    uv venv --python 3.12 .venv-curobo
+    uv pip install --python .venv-curobo/bin/python torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+    uv pip install --python .venv-curobo/bin/python -e "third_party/curobo[cu12]"
+
+    CUDA_VISIBLE_DEVICES=1 .venv-curobo/bin/python robot/curobo_server.py   # port 8030
+    ./run_libero.sh --case ketchup --cameras --curobo
+
+### GR00T N1.7 instead of pi0.5
+
+Uses the `Isaac-GR00T` repo and its LIBERO weights as they are. `robot/groot_server.py` speaks the same protocol as the
+pi0.5 server, so only the port and the name of the policy change:
+
+    CUDA_VISIBLE_DEVICES=1 ~/Desktop/Isaac-GR00T/.venv/bin/python robot/groot_server.py --port 8005
+    ./run_libero.sh --suite libero_10 --task-id 8 --policy groot --policy-port 8005 --cameras --curobo
+
+The weights on this machine are for `libero_10`, the ten long tasks. Its recorded failures are in `eval/cases_groot.json`.
+
+### Why there is a proxy in front of Ollama
+
+Qwen 3.8 can reuse what it has already read only if the new request starts with exactly the same text as the last one.
+Claude Code writes earlier messages slightly differently each time, so every step reread the whole conversation: 24000
+to 32000 tokens, 20 to 29 seconds. `agent_proxy.py` (port 11500, started by `run_agent_qwen.sh`) makes the earlier
+part identical again; a step now takes 1 to 6 seconds.
+
 Set `OPENPI=/path/to/openpi-pytorch` if it is not in `~/Desktop`, and `SIM_GPU` to render elsewhere.
 The JAX openpi server will not work here: it sends metadata on connect, which this client does not expect.
 `disturb` is not implemented for LIBERO.
@@ -119,15 +155,17 @@ The first run of each of the first five cases came before the last fixes to the 
 | Kind | Tools |
 |---|---|
 | Policy | `wam_act`, `watch`, `stop_wam` |
-| Observe | `get_task`, `get_image`, `check_scene`, `localize_object`, `get_robot_state` |
+| Observe | `get_task`, `get_image`, `look_for`, `mark_place`, `view_from_above`, `check_scene`, `localize_object`, `get_robot_state` |
 | Repair programs | `cap_set_aside`, `cap_pick_and_place`, `cap_open_drawer`, `cap_close_drawer`, `move_home`, `approach_object` |
-| Single moves | `move_to_pose`, `set_gripper` |
+| Its own programs | `run_program`, `saved_programs`, `run_saved_program` |
+| Single moves | `move_to_pose`, `move_to_joints`, `set_gripper` |
 
 - The programs are in `robot/cap_programs.py`. They stay locked until the policy has had a try.
 - What works best after a failure is to restore the start: `cap_set_aside` puts the object back where it stood and
   brings the arm home joint by joint. The policy then sees a scene it knows, and often finishes by itself.
-- `check_scene` and the programs use exact positions and shapes from the simulator. On a real robot these would have
-  to come from cameras.
+- `run_program` runs a short Python program the agent writes, in a sandbox (`robot/cap_sandbox.py`) with the robot
+  commands only and limits on moves and time. One that worked can be saved in `agent/programs/` and used again.
+- Without `--cameras`, `check_scene` and the programs use exact positions and shapes from the simulator.
 
 ## What matches GR00T 2 and what does not
 
@@ -135,10 +173,10 @@ The first run of each of the first five cases came before the last fixes to the 
 |---|---|
 | `wam_act`, `watch`, `stop_wam` | policy runs while the agent monitors and can stop it |
 | agent repairs the scene, then hands back | the same |
-| repair programs written by hand | skills learned with ASPIRE |
-| `check_scene`, `localize_object` read simulator truth | SAM3 perception |
-| straight-line moves, joint-space home, grasps planned on true shapes | cuRobo motion planning |
-| pi0.5 (action model) | GR00T 2 world action model |
+| repair programs written by hand, plus ones the agent writes and saves | skills learned with ASPIRE |
+| SAM 3 on four depth cameras (`--cameras`) | SAM3 perception |
+| cuRobo for the long moves (`--curobo`), straight lines for the last centimetres | cuRobo motion planning |
+| pi0.5 or GR00T N1.7 (action models) | GR00T 2 world action model |
 | one arm, LIBERO simulator | two arms, real robot |
 
 `watch` is an addition of this design: an LLM cannot stare at a video stream, so it waits for
@@ -155,5 +193,5 @@ The sim keeps running while the agent thinks. If it reacts too slowly, lower `--
 
 ## Another policy
 
-A policy is any object with `reset()` and `action(prompt) -> 7 numbers` (see `Pi05Policy`).
-A GR00T N1.7 client would go there, with its own observation and action mapping.
+A policy is any object with `reset()` and `action(prompt) -> 7 numbers`; see `Pi05Policy` and `GrootPolicy` in
+`robot/libero_world.py`.
