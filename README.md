@@ -70,6 +70,9 @@ agent asks for things by their looks (`look_for`), sees names drawn on the pictu
     ./run_libero.sh --case ketchup --cameras
     SIM_ARGS=--cameras ./run_case.sh ketchup                                # or the whole run with Qwen
 
+`look_for` also returns close-ups of everything it found, large enough to read most labels: "bottle" or "can" only
+describes the shape, and the agent has to tell ketchup from tomato sauce itself. It still gets that wrong at times.
+
 The simulator's truth is then used only for the score. LIBERO's three spare cameras are moved to look at the table from
 above and from both sides; pi0.5 keeps its own two.
 
@@ -104,7 +107,13 @@ The weights on this machine are for `libero_10`, the ten long tasks. Its recorde
 Qwen 3.8 can reuse what it has already read only if the new request starts with exactly the same text as the last one.
 Claude Code writes earlier messages slightly differently each time, so every step reread the whole conversation: 24000
 to 32000 tokens, 20 to 29 seconds. `agent_proxy.py` (port 11500, started by `run_agent_qwen.sh`) makes the earlier
-part identical again; a step now takes 1 to 6 seconds.
+part identical again; a step now takes 1 to 6 seconds. The proxy does two more things:
+
+- **It ends endless thinking.** Qwen sometimes thought for up to 158 seconds. After 9000 characters (about 40 seconds)
+  the answer is cut, and the model is asked again with the end of its own thoughts and thinking switched off.
+- **It wakes Ollama up.** After one such cut Ollama stopped answering altogether. The proxy now waits a second before
+  asking again. If nothing comes for 120 seconds, it has the model loaded anew and writes STUCK in its output.
+  A run in which that happened, or without any tool call, says nothing about the agent: repeat it.
 
 Set `OPENPI=/path/to/openpi-pytorch` if it is not in `~/Desktop`, and `SIM_GPU` to render elsewhere.
 The JAX openpi server will not work here: it sends metadata on connect, which this client does not expect.
@@ -166,6 +175,8 @@ The first run of each of the first five cases came before the last fixes to the 
 - `run_program` runs a short Python program the agent writes, in a sandbox (`robot/cap_sandbox.py`) with the robot
   commands only and limits on moves and time. One that worked can be saved in `agent/programs/` and used again.
 - Without `--cameras`, `check_scene` and the programs use exact positions and shapes from the simulator.
+- What no program can do yet: pull open a drawer close to the table (pushing it shut works), open or close the
+  microwave door, or grasp something that lies wedged against a wall.
 
 ## What matches GR00T 2 and what does not
 
