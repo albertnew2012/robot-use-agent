@@ -117,6 +117,8 @@ class CameraWorld:
                     cost[i, j] = (0.5 * np.linalg.norm(_middle(self.points(n)) - _middle(f["points"]))
                                   + 1.0 * np.linalg.norm(t["colour"] - f["colour"])
                                   + 2.0 * np.linalg.norm(size - np.sort(np.ptp(f["points"], axis=0))))
+                    if "handle" in t["label"]:  # handles look alike, but a drawer never changes height
+                        cost[i, j] += 20 * abs(_middle(t["first"])[2] - _middle(f["points"])[2])
         rows, columns = linear_sum_assignment(cost) if old and found else ((), ())
         used = set()
         for i, j in zip(rows, columns):

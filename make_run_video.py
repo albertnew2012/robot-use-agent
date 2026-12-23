@@ -44,6 +44,8 @@ def main():
     closing = sys.argv[4] if len(sys.argv) > 4 else None
     shots = {int(f.name[:6]): f for f in sorted(run.glob("*_agentview.jpg"))}
     steps = sorted(shots)
+    if len(steps) < 2:
+        raise SystemExit("the robot never moved: no video")
     gap = steps[1] - steps[0]
     enc = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS),

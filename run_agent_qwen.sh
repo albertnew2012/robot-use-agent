@@ -8,5 +8,5 @@ MODEL="${MODEL:-qwen3.8-agent}"
 export ANTHROPIC_BASE_URL=http://localhost:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY=
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 MAX_THINKING_TOKENS=0   # ask for as little thinking as possible
-exec timeout "${LIMIT:-600}" claude -p "${1:-Do the task.}" --model "$MODEL" --tools Skill --allowedTools "mcp__robot Skill" \
+exec timeout "${LIMIT:-600}" claude -p "${1:-Do the task.}" --model "$MODEL" --effort low --tools Skill --allowedTools "mcp__robot Skill" \
   --mcp-config .mcp.json --strict-mcp-config --setting-sources project --output-format stream-json --verbose < /dev/null
