@@ -484,6 +484,10 @@ class CameraWorld:
 
     def describe(self):
         self.look()
+        return self.recall()
+
+    def recall(self):
+        """What stands where, as last seen."""
         out, regions = {}, self.regions()
         for n in self.names():
             p, at = self.points(n), np.append(self.foot(n), self.position(n)[2])

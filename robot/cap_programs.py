@@ -249,7 +249,7 @@ def pick_and_place(robot, name, target):
     if _is_furniture(robot, name):
         return {"error": name + " is furniture: it cannot be picked up"}
 
-    before = robot.scene()["objects"]
+    before = {}
 
     def check():
         everything = robot.scene()["objects"]
@@ -258,6 +258,8 @@ def pick_and_place(robot, name, target):
             new = everything.get(n)
             if n in (name, target) or not new or "handle" in n or "held" in was["on_or_in"][0]:
                 continue
+            if any(s.endswith(("_contain_region", "_inside")) for s in set(was["on_or_in"]) & set(new["on_or_in"])):
+                continue  # still in the same basket or drawer, where it may lie as it likes
             if new["leans_degrees"] - was["leans_degrees"] > 30 or math.dist(new["position"], was["position"]) > 0.05:
                 return "%s was put down, but %s was pushed away: it now is on %s and leans %d degrees" % (
                     name, n, ", ".join(new["on_or_in"]), new["leans_degrees"])
@@ -269,9 +271,10 @@ def pick_and_place(robot, name, target):
             return "%s is on or in %s, but leans %d degrees" % (name, target, now["leans_degrees"])
 
     def body():
+        world = robot.world
+        before.update(robot._on_sim(getattr(world, "recall", world.describe))["objects"])
         _raise_if_fallen(robot, name)
         reach = _grasp(robot, name)
-        world = robot.world
         regions = robot._on_sim(world.regions)
         inside = target if target in regions else target + "_contain_region"
         if inside in regions:

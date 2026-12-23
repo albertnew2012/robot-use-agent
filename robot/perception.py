@@ -8,6 +8,7 @@ import io
 import json
 import os
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -54,7 +55,7 @@ def capture(sim, cameras=CAMERAS):
 def outlines(rgb, prompts):
     """SAM 3: for each prompt, a list of (score, mask)."""
     buf = io.BytesIO()
-    Image.fromarray(rgb).save(buf, "PNG")
+    Image.fromarray(rgb).save(buf, "PNG", compress_level=1)
     body = json.dumps({"image": base64.b64encode(buf.getvalue()).decode(), "prompts": list(prompts)}).encode()
     request = urllib.request.Request(SAM3, body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=60) as response:
@@ -145,9 +146,11 @@ def find(views, prompts, low, high, plain=(), least=0.35):
     """All things matching the prompts: [{labels: {prompt: score}, points, seen: {camera: mask}}], merged over cameras.
     Only inside the box from low to high: the rest of the room does not matter."""
     things = []
+    with ThreadPoolExecutor(4) as pool:  # packing the pictures takes longer than finding things in them
+        outlined = dict(zip(views, pool.map(lambda v: outlines(v[0], prompts), views.values())))
     for camera, (rgb, points) in views.items():
         here = []
-        for prompt, found in outlines(rgb, prompts).items():
+        for prompt, found in outlined[camera].items():
             for score, mask in found:
                 if score < least or mask.sum() < 150:
                     continue
