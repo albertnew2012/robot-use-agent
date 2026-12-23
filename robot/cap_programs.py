@@ -95,6 +95,11 @@ def _grasp(robot, name, allow=None):
                         "tilt": tilt, "planned_width": round(plan["width"], 3), "width": width,
                         "missed_spot_by": round(float(off), 3), "held": held})
             if held:
+                if hasattr(world, "marked"):  # in the air nothing hides it: look again to know how it is held
+                    robot._on_sim(world.look)
+                    if not world.hold or world.things[name]["lost"]:
+                        robot._log({"not_seen_in_hand": name})
+                    return _reach(robot, name)
                 return reach
             robot.set_gripper(False)
             robot.home()

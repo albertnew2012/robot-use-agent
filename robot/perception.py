@@ -22,7 +22,7 @@ def aim_cameras(sim, target):
     """Place the three cameras that the policy does not use: one above the table and one on each side."""
     for name, offset in (("birdview", (0.0, 0.0, 1.05)), ("sideview", (0.3, 0.7, 0.5)), ("frontview", (0.3, -0.7, 0.5))):
         i, offset = sim.model.camera_name2id(name), np.array(offset)
-        aim = target + ([-0.1, 0.0, 0.0] if name == "birdview" else 0.0)  # nearer to the robot, to see all it can reach
+        aim = target + ([-0.22, 0.0, 0.0] if name == "birdview" else 0.0)  # nearer to the robot, to see all it can reach
         back = offset / np.linalg.norm(offset)  # a camera looks along its own -z
         right = np.cross([-1.0, 0.0, 0.0] if name == "birdview" else [0.0, 0.0, 1.0], back)
         right = right / np.linalg.norm(right)

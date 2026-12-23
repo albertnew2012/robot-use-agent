@@ -147,7 +147,7 @@ class CameraWorld:
                     t["rot"], t["gap"] = fit(t["first"], f["points"])
                 t["points"] = f["points"]
                 if self.hold and self.hold[0] == old[i]:
-                    self.attach(old[i])
+                    self.hold = (old[i],) + self._hand()  # seen in the hand: follow it from here
         for i, n in enumerate(old):
             if n not in [old[a] for a, b in zip(rows, columns) if cost[a, b] < 1.2]:
                 self.things[n]["lost"] = True  # hidden or gone: keep the last known place
@@ -278,14 +278,22 @@ class CameraWorld:
         if np.any(at < self.near) or np.any(at > self.far):
             return {"error": "that point is outside the robot's reach"}
         every = np.concatenate([perception.thin(p.reshape(-1, 3)[::5].astype(float), 0.006) for p in self.seen_points.values()])
-        column = every[np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.02]
-        if len(column) > 5:  # the floor there, even if the point hit a wall or a rim
-            at[2] = np.percentile(column[:, 2], 15)
-        flat = every[(np.abs(every[:, 2] - at[2]) < 0.008) & (np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.12)]
         cell = lambda p: {tuple(c) for c in np.round((p[:, :2] - at[:2]) / 0.008).astype(int)}
-        walls = every[(every[:, 2] > at[2] + 0.02) & (every[:, 2] < at[2] + 0.2)]
-        cells = (cell(flat) - cell(walls)) | {(0, 0)}  # a thin wall separates two patches of the same height
-        todo, area = [min(cells, key=lambda c: c[0] ** 2 + c[1] ** 2)], set()
+        for reach in (0.035, 0.055):
+            # The floor there, even if the point hit a wall or a rim.
+            column = every[np.linalg.norm(every[:, :2] - at[:2], axis=1) < reach]
+            if len(column) > 5:
+                at[2] = np.percentile(column[:, 2], 10)
+            flat = every[(np.abs(every[:, 2] - at[2]) < 0.008) & (np.linalg.norm(every[:, :2] - at[:2], axis=1) < 0.12)]
+            walls = every[(every[:, 2] > at[2] + 0.02) & (every[:, 2] < at[2] + 0.2)]
+            cells = cell(flat) - cell(walls)  # a thin wall separates two patches of the same height
+            near = lambda c: sum((c[0] + a, c[1] + b) in cells for a in (-1, 0, 1) for b in (-1, 0, 1))
+            solid = [c for c in cells if near(c) >= 7]
+            if solid:
+                break
+        else:
+            return {"error": "no flat place there"}
+        todo, area = [min(solid, key=lambda c: c[0] ** 2 + c[1] ** 2)], set()
         while todo:  # the connected flat patch around the point
             c = todo.pop()
             if c in area:
