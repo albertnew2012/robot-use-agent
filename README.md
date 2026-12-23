@@ -200,6 +200,9 @@ What to keep in mind when reading these numbers:
 
 After these runs two things were changed, so the numbers above do not include them: `check_scene` gives no place for things
 that are not seen, and `agent/AGENTS.md` says what to do before saying "done".
+Three of the runs with a wrong "done" (`object-t0-e47`, `spatial-t3-e40`, `10-t4-e13`) were then tried again, once each,
+and all three were solved, two of them only at the 10-minute limit. They were picked because they had failed, so this
+shows that the rule works, not how often. The "3 cm" in the guide is LIBERO's own limit.
 
 ## Tools the agent has
 
