@@ -25,8 +25,8 @@ import cap_programs
 
 
 class Robot:
-    def __init__(self, make_world, hz, run_dir, oracle=True):
-        self.make_world, self.hz, self.oracle = make_world, hz, oracle
+    def __init__(self, make_world, hz, run_dir, oracle=True, record=True):
+        self.make_world, self.hz, self.oracle, self.record = make_world, hz, oracle, record
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
@@ -104,7 +104,7 @@ class Robot:
         self.steps += 1
         job["steps"] += 1
         self._monitor(job)
-        if self.steps % 2 == 0:
+        if self.record and self.steps % 2 == 0:
             for name, frame in world.render().items():
                 Image.fromarray(frame).save(self.run_dir / ("%06d_%s.jpg" % (self.steps, name)))
         if job["steps"] >= job["max_steps"]:
@@ -163,6 +163,11 @@ class Robot:
             flags=set(), empty_steps=0, held_steps=0, **extra
         )
         return number
+
+    def close(self):
+        """Free the simulator, for scripts that run several cases."""
+        truth = getattr(self.world, "truth", self.world)
+        self._on_sim(truth.env.close)
 
     def _on_sim(self, fn):
         if threading.current_thread() is self.thread:  # already there: waiting for ourselves would never end

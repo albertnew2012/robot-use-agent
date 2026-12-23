@@ -54,6 +54,14 @@ def fit(old, new):
             d = np.sign(np.linalg.det(vt.T @ u.T))
             r = vt.T @ np.diag([1, 1, d]) @ u.T @ r
         best = min(best, (gap(r) + cost, r), key=lambda t: t[0])
+    # Things stand upright far more often than a few degrees off: prefer that if it fits about as well.
+    up = best[1] @ np.array([0.0, 0.0, 1.0])
+    lean = math.atan2(np.hypot(up[0], up[1]), up[2])
+    if 0 < lean < math.radians(14):
+        axis = np.cross(up, [0.0, 0.0, 1.0])
+        upright = _turn(axis / np.linalg.norm(axis), lean) @ best[1]
+        if gap(upright) < best[0] + 0.0015:
+            return upright, gap(upright)
     return best[1], best[0]
 
 
