@@ -142,6 +142,8 @@ class LiberoWorld:
         m, d = self.env.sim.model, self.env.sim.data
         if name not in self.shapes:  # shapes are rigid: work them out once, thinned, in each part's own frame
             self.shapes[name] = [(g, _thin(p, 0.004)) for g, p in self._parts(name)]
+        if not self.shapes[name]:  # nothing that can be touched
+            return np.array([d.body_xpos[i] for i in range(m.nbody) if str(m.body_id2name(i)).startswith(name)])
         return np.concatenate([p @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g] for g, p in self.shapes[name]])
 
     def _parts(self, name):
@@ -152,7 +154,7 @@ class LiberoWorld:
         out = []
         for g in range(m.ngeom):
             body = m.body_id2name(m.geom_bodyid[g])
-            if not body or not body.startswith(name) or not m.geom_contype[g]:
+            if not body or not body.startswith(name) or not (m.geom_contype[g] or m.geom_conaffinity[g]):
                 continue
             kind, size = m.geom_type[g], m.geom_size[g]
             if kind == 7:  # mesh
@@ -198,7 +200,8 @@ class LiberoWorld:
         rng = np.random.RandomState(0)
         seeds = np.concatenate([[middle], own[rng.permutation(len(own))[:70], :2]])
         plans = []
-        for z in sorted({max(top - d, floor + 0.008) for d in (0.015, 0.025, 0.04, 0.06, 0.08)}):
+        # The fingertips reach about 1 cm below the grip, so it has to stay that far above the table.
+        for z in sorted({max(top - d, floor + 0.0125) for d in (0.006, 0.015, 0.025, 0.04, 0.06, 0.08)}):
             for turn in np.radians(np.arange(-60, 91, 15)):
                 close, side = np.array([-math.sin(turn), math.cos(turn)]), np.array([math.cos(turn), math.sin(turn)])
                 own_c, own_s = own[:, :2] @ close, own[:, :2] @ side
@@ -214,7 +217,7 @@ class LiberoWorld:
                     if high - low > 0.066:
                         continue
                     dc, ds = np.abs(all_c - c), np.abs(all_s - s)
-                    fingers = (dc > 0.036) & (dc < 0.066) & (ds < 0.013) & (everything[:, 2] > z - 0.012)
+                    fingers = (dc > 0.036) & (dc < 0.066) & (ds < 0.013) & (everything[:, 2] > z - 0.0105)
                     hand = (dc < 0.105) & (ds < 0.035) & (everything[:, 2] > z + 0.045)
                     if fingers.any() or hand.any():
                         continue

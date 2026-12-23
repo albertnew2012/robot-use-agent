@@ -14,6 +14,7 @@ The exact goal comes from `get_task`. If it mentions trays, use the mock section
   its floor in that picture, then `cap_pick_and_place` with that name. For a basket or a burner the object is enough.
 - Without cameras, `check_scene` lists places by technical names: `..._contain_region` is the inside of a basket or compartment,
   `..._cook_region` a stove's burner, `..._top_region`, `..._middle_region`, `..._bottom_region` drawers.
+- "In front of" a thing means close to its side that faces the front camera (+x), a hand's width away at most.
 - Positions are in metres: +x away from the robot, +y the robot's left, +z up. In the `agentview` image the robot
   faces you: +y is image right, +x is towards you (image down).
 - Gripper width: 0.08 open, about 0.002 closed on nothing, more when holding something.

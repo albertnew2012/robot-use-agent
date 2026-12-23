@@ -6,7 +6,8 @@ First repair the scene, then let the policy do the work again. You choose what t
 
 1. `stop_wam` if the policy is still running, then `check_scene`. Compare with the start and with the goal:
    what is where it should not be?
-2. Repair only what is wrong:
+2. Repair only what stands between the scene and the goal. Leave everything else alone, even if it has moved a
+   little or leans: every extra move can knock something over.
    - An object leans, has fallen, is in the wrong place or is stuck in the gripper: `cap_set_aside` puts it back
      where it started, or on a clear spot. The policy copes best with a scene that looks like the start.
    - Something occupies the place the object should go to: `cap_set_aside` that thing. If another object is in
