@@ -113,6 +113,19 @@ class CameraWorld:
             f["colour"] = np.mean([self.pictures[c][m].mean(0) for c, m in f["seen"].items()], axis=0) / 255
         self._update(found)
         self._surroundings(views)
+        self._still_there()
+
+    def _still_there(self):
+        """A thing without an outline is still there if the depth pictures show a surface where it should be."""
+        tree = cKDTree(self.every) if len(self.every) else None
+        for n, t in self.things.items():
+            released = t.pop("released", False)
+            if tree is None or not t["lost"] or (self.hold and self.hold[0] == n):
+                continue
+            share, drop = max((float(np.mean(tree.query(t["points"] - [0, 0, d])[0] < 0.008)), -d)
+                              for d in np.arange(0, 0.12 if released else 0.001, 0.005))
+            if share > 0.4 and np.ptp(t["points"][:, 2]) > 0.03:
+                t["points"], t["lost"] = t["points"] + [0, 0, drop], False
 
     def _capture(self):
         return perception.capture(self.env.sim)
@@ -132,7 +145,8 @@ class CameraWorld:
             t = self.things[n]
             size = np.sort(np.ptp(t["first"], axis=0))
             for j, f in enumerate(found):
-                if t["label"] in f["labels"]:
+                biggest = np.linalg.norm(np.ptp(t["first"], axis=0))
+                if t["label"] in f["labels"] and np.ptp(f["points"], axis=0).max() < 1.25 * biggest + 0.01:
                     cost[i, j] = (0.5 * np.linalg.norm(_middle(self.points(n)) - _middle(f["points"]))
                                   + 1.0 * np.linalg.norm(t["colour"] - f["colour"])
                                   + 2.0 * np.linalg.norm(size - np.sort(np.ptp(f["points"], axis=0))))
@@ -151,7 +165,7 @@ class CameraWorld:
                 fits, drop = 0, 0.0
                 if len(expected):
                     tree = cKDTree(expected)
-                    for d in np.arange(0, 0.12 if t.pop("released", False) else 0.001, 0.005):  # it may have dropped a bit
+                    for d in np.arange(0, 0.12 if t.get("released") else 0.001, 0.005):  # it may have dropped a bit
                         now = np.mean(tree.query(f["points"] + [0, 0, d])[0] < 0.012)
                         if now > fits + 0.02:
                             fits, drop = now, d
