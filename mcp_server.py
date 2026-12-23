@@ -197,6 +197,12 @@ def move_to_pose(x: float, y: float, z: float) -> list:
 
 
 @mcp.tool()
+def move_to_joints(joints: list[float]) -> list:
+    """Move the arm to seven joint angles in radians, around obstacles if a planner is running. Stops the policy."""
+    return program("move_to_joints", joints=joints)
+
+
+@mcp.tool()
 def set_gripper(closed: bool) -> list:
     """Close or open the gripper. Stops the policy. Returns camera images."""
     return [json.dumps(call("set_gripper", closed=closed))] + pictures()

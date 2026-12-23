@@ -26,13 +26,15 @@ import cap_sandbox
 
 
 class Robot:
-    def __init__(self, make_world, hz, run_dir, oracle=True, record=True):
+    def __init__(self, make_world, hz, run_dir, oracle=True, record=True, curobo=False):
         self.make_world, self.hz, self.oracle, self.record = make_world, hz, oracle, record
+        self.use_curobo, self.arm_planner = curobo, None
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
         self.events = []  # things worth waking the agent for
         self.policy_tried = False
+        self.arm_planner = None
         self.seen = 0  # how many of them the agent has been told about
         self.success_now = self.success_ever = False
         self.steps = 0
@@ -46,6 +48,10 @@ class Robot:
     def _run(self):
         try:
             self.world = self.make_world()
+            if self.use_curobo:
+                import arm_planner
+
+                self.arm_planner = arm_planner.ArmPlanner(self.world)
             self.policy = None
         except Exception as e:
             self.error = repr(e)
@@ -73,7 +79,17 @@ class Robot:
 
     def _tick(self):
         job, world = self.job, self.world
-        if job["kind"] == "joints":
+        if job["kind"] == "path":  # a planned path, one posture per control step
+            path, now = job["path"], world.joints()
+            job["at"] = min(job.get("at", -1) + 1, len(path) - 1)
+            job["lead"] = path[job["at"]]
+            job["late"] = job.get("late", 0) + (job["at"] == len(path) - 1)
+            if job["at"] == len(path) - 1 and (np.abs(path[-1] - now).max() < 0.01 or job["late"] > 15):
+                return self._finish("reached" if np.abs(path[-1] - now).max() < 0.05 else "blocked")
+            if np.abs(job["lead"] - now).max() > 0.35:  # far behind: it pushes against something
+                return self._finish("blocked")
+            action = np.append(np.zeros(6), self.grip)
+        elif job["kind"] == "joints":
             goal, now = np.array(job["joints"]), world.joints()
             if np.abs(goal - now).max() < 0.02:
                 return self._finish("reached")
@@ -97,7 +113,7 @@ class Robot:
                 if job["since"] >= self.hz:
                     return self._finish("blocked")
             action[6] = job.get("grip", self.grip)
-        if job["kind"] == "joints":
+        if job["kind"] in ("joints", "path"):
             world.step_joints(job["lead"])
         else:
             world.step(action)
@@ -271,7 +287,20 @@ class Robot:
         target = np.array([x, y, z], dtype=float)
         if not np.all(np.isfinite(target)) or np.any(target < self.world.low) or np.any(target > self.world.high):
             return {"error": "target outside workspace", "low": self.world.low.tolist(), "high": self.world.high.tolist()}
+        far = np.linalg.norm(target - np.array(self.status()["eef_position"])) > 0.08
+        held = getattr(self.world, "hold", None)
+        if far and self.travel(target, held=held[0] if held else None):
+            pass  # then only the last millimetres are left
         return self._primitive("move", 15.0, target=target.tolist())
+
+    def move_to_joints(self, joints):
+        """Seven joint angles in radians, by a planned path if there is a planner."""
+        if self.world.start_joints is None or len(joints) != 7:
+            return {"error": "give the seven joint angles of the arm, in radians"}
+        goal = np.array(joints, dtype=float)
+        if not self.travel(joints=goal):
+            self._primitive("joints", 10.0, joints=goal.tolist())
+        return dict(self.status(), joints=self._on_sim(self.world.joints).round(3).tolist())
 
     def scene(self):
         if not self.oracle:
@@ -315,10 +344,33 @@ class Robot:
             return {"error": "not needed: places are already known by name, see scene"}
         return self._on_sim(lambda: self.world.mark_place(name, float(x), float(y)))
 
+    def travel(self, position=None, quat=None, joints=None, ignore=(), held=None):
+        """Take a planned path around everything that is known. False if there is no planner or no path."""
+        if self.arm_planner is None:
+            return False
+
+        def plan():
+            hand = quat if quat is not None or joints is not None else self.world.hand_quat()
+            return self.arm_planner.plan(position, hand, joints, ignore, held)
+
+        path, note = self._on_sim(plan)
+        self._log({"plan": "ok" if path is not None else "none", "note": note, "steps": 0 if path is None else len(path),
+                   "ignore": list(ignore), "held": held})
+        if path is None:
+            return False
+        return self._primitive("path", len(path) / self.hz + 3.0, path=path)["motion"]["reason"] == "reached"
+
     def home(self):
         """Bring the arm back to its starting posture, joint by joint. Whatever it holds stays held."""
         if self.world.start_joints is None:
             return self.move_to_pose(*self.world.start_position)
+        if self.arm_planner is not None:
+            x, y, z = self.status()["eef_position"]
+            if z < self.world.table_height() + 0.12:  # out from between things first
+                self._primitive("move", 2.0, target=[x, y, z + 0.08])
+            held = getattr(self.world, "hold", None)
+            if self.travel(joints=self.world.start_joints, held=held[0] if held else None):
+                return self.status()
         x, y, z = self.status()["eef_position"]
         self._primitive("move", 4.0, target=[x, y, max(z, float(self.world.start_position[2]))])  # up first
         return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist())
@@ -335,7 +387,9 @@ class Robot:
         self.set_gripper(False)
         here = self.status()["eef_position"]
         quat = self.world.start_quat
-        self._primitive("move", 15.0, target=[here[0], here[1], float(height)], quat=quat)
+        x, y, z = found["position"]
+        if not self.travel([x, y, float(height)], quat):
+            self._primitive("move", 15.0, target=[here[0], here[1], float(height)], quat=quat)
         x, y, z = self.locate(found["name"])["position"]  # again: it may have been settling
         report = self._primitive("move", 15.0, target=[x, y, float(height)], quat=quat)
         return dict(above=found["name"], object_position=[x, y, z], **report)
@@ -388,7 +442,7 @@ class Robot:
 
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved"}
-AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "set_gripper",
+AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
                  "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs"}
 
@@ -446,6 +500,7 @@ def main():
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--policy-port", type=int, default=8000)
     ap.add_argument("--cameras", action="store_true", help="libero only: find objects with SAM 3 and depth cameras")
+    ap.add_argument("--curobo", action="store_true", help="libero only: plan long moves with cuRobo (robot/curobo_server.py)")
     ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
     ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
     ap.add_argument("--case", default=None, help="libero only: a recorded failure from robot/cases.json")
@@ -477,7 +532,7 @@ def main():
 
     run_dir = pathlib.Path("runs") / (time.strftime("%Y%m%d-%H%M%S") + "-%d" % args.port)
     run_dir.mkdir(parents=True, exist_ok=True)
-    robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle)
+    robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle, curobo=args.curobo)
     robot.ready.wait()
     if robot.error:
         raise SystemExit("could not start the world: " + robot.error)

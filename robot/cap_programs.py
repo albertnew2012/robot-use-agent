@@ -75,7 +75,8 @@ def _grasp(robot, name, allow=None):
             spot, quat = plan["spot"], plan["quat"]
             back = max(0.12, (world.start_position[2] - spot[2]) / max(-plan["way"][2], 0.3)) if tilt == 0 else 0.16
             hover = spot - plan["way"] * back
-            _go(robot, (_eef(robot)[0], _eef(robot)[1], max(hover[2], _eef(robot)[2])), quat)
+            if not robot.travel(hover, quat):
+                _go(robot, (_eef(robot)[0], _eef(robot)[1], max(hover[2], _eef(robot)[2])), quat)
             _go(robot, hover, quat, 0.005)
             if np.linalg.norm(_eef(robot) - hover) > 0.03:  # the arm cannot take that pose
                 missed_pose.append(plan["turn"])
@@ -128,6 +129,30 @@ def _clear_height(robot, name, x, y):
         _go(robot, (ex, ey, min(ez + up, world.start_position[2] + 0.22)))
 
 
+def _carry(robot, name, x, y, floor):
+    """Bring a held object, upright, by a planned path to just above everything that stands where it will go."""
+    world = robot.world
+    if robot.arm_planner is None:
+        return False
+    from robosuite.utils import transform_utils as T  # the toy world runs without it
+
+    def goal():
+        quat = world.upright_quat(name)
+        turn = T.quat2mat(quat) @ T.quat2mat(world.hand_quat()).T
+        hand = np.array(world.obs["robot0_eef_pos"])
+        body = (world.points(name) - hand) @ turn.T  # the object as it will hang from the hand
+        foot = body[body[:, 2] < body[:, 2].min() + 0.02]
+        middle = (foot[:, :2].min(0) + foot[:, :2].max(0)) / 2
+        around = world.cloud([n for n in _names(robot) if n != name], 0.01)
+        wide = np.linalg.norm(body[:, :2] - middle, axis=1).max() + 0.03
+        there = around[np.hypot(around[:, 0] - x, around[:, 1] - y) < wide]
+        top = max([floor, world.table_height()] + ([float(there[:, 2].max())] if len(there) else []))
+        return [x - middle[0], y - middle[1], top + 0.05 - body[:, 2].min()], quat
+
+    spot, quat = robot._on_sim(goal)
+    return robot.travel(spot, quat, held=name)
+
+
 def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
     """Carry a held object upright to x, y, lower it until its underside is at `floor` or it is blocked, let go.
     `along` is the direction its longer side should take; `as_before` turns it the way it stood at the start."""
@@ -139,7 +164,8 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
         p = world.points(name)
         return (p[:, :2].min(0) + p[:, :2].max(0)) / 2 if along is not None else world.foot(name)
 
-    _clear_height(robot, name, x, y)
+    if not _carry(robot, name, x, y, floor):
+        _clear_height(robot, name, x, y)
     _go(robot, _eef(robot), robot._on_sim(lambda: world.upright_quat(name)))
     if along is not None:
         axis, stretch = robot._on_sim(lambda: world.long_axis(name))
