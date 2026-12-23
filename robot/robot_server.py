@@ -22,6 +22,7 @@ import numpy as np
 from PIL import Image
 
 import cap_programs
+import cap_sandbox
 
 
 class Robot:
@@ -365,6 +366,17 @@ class Robot:
             return {"error": "not available in this world"}
         return cap_programs.close_drawer(self, name)
 
+    def run_program(self, code, thing="", target="", save_as="", purpose=""):
+        if not hasattr(self.world, "grasp_plans"):
+            return {"error": "not available in this world"}
+        return cap_sandbox.run(self, code, thing, target, save_as, purpose)
+
+    def run_saved(self, name, thing="", target=""):
+        return cap_sandbox.run_saved(self, name, thing, target)
+
+    def saved_programs(self):
+        return cap_sandbox.saved()
+
     def set_gripper(self, closed):
         if not closed and hasattr(self.world, "detach"):
             self._on_sim(self.world.detach)
@@ -375,10 +387,10 @@ class Robot:
 
 
 # Programs repair what the policy got wrong, so it has to have tried first.
-PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer"}
+PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved"}
 AGENT_METHODS = {"task", "status", "images", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "set_gripper",
                  "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
-                 "open_drawer", "close_drawer"}
+                 "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs"}
 
 
 def serve(robot, port):
@@ -437,10 +449,11 @@ def main():
     ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
     ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
     ap.add_argument("--case", default=None, help="libero only: a recorded failure from robot/cases.json")
+    ap.add_argument("--cases", default=None, help="another file of cases for --case")
     ap.add_argument("--task", default=None, help="libero only: word the task differently")
     args = ap.parse_args()
     if args.case:
-        cases = json.loads((pathlib.Path(__file__).parent / "cases.json").read_text())
+        cases = json.loads(pathlib.Path(args.cases or pathlib.Path(__file__).parent / "cases.json").read_text())
         if args.case not in cases:
             ap.error("unknown case; choose from: " + ", ".join(cases))
         case = cases[args.case]

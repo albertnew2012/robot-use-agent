@@ -21,7 +21,7 @@ body, bold, small = (ImageFont.truetype(FONT % s, n) for s, n in (("", 17), ("-B
 BG, WHITE, GREY, GREEN = (28, 30, 33), (235, 235, 235), (150, 155, 160), (118, 185, 0)
 BLUE, RED, AMBER = (90, 170, 255), (240, 110, 100), (245, 180, 60)
 COLORS = {"wam_act": GREEN, "stop_wam": RED, "move_to_pose": AMBER, "set_gripper": AMBER, "approach_object": AMBER, "cap_pick_and_place": AMBER,
-          "cap_set_aside": AMBER, "cap_open_drawer": AMBER, "cap_close_drawer": AMBER, "move_home": AMBER}
+          "cap_set_aside": AMBER, "cap_open_drawer": AMBER, "cap_close_drawer": AMBER, "move_home": AMBER, "run_program": AMBER, "run_saved_program": AMBER}
 
 
 def items(path):

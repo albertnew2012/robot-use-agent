@@ -164,6 +164,32 @@ def cap_close_drawer(name: str) -> list:
 
 
 @mcp.tool()
+def run_program(code: str, thing: str = "", target: str = "", save_as: str = "", purpose: str = "") -> list:
+    """Write your own program when no ready one fits, for example to push, nudge, pull or turn something. A small part
+    of Python: numbers, lists, if, for, while, and these commands (metres; +x away from the robot, +y its left, +z up):
+    position(name) -> [x, y, z]; size(name); lean(name) in degrees; is_on(name, place); hand() -> [x, y, z];
+    width() of the gripper; holding(); move_to(x, y, z) -> reached?; move_by(dx, dy, dz) -> reached?;
+    point_hand("down" | "forward" | "back" | "left" | "right"); turn_hand(degrees); open_gripper(); close_gripper();
+    grasp(name) picks up by shape; put(name, x, y, z) sets a grasped thing down with its foot at that spot;
+    look(); home(); say(...) for your notes; fail(reason). Also `table` (height of the table), `high` (safe height),
+    and `thing` and `target`, the names given here. No imports, no functions, no attributes.
+    With save_as and a purpose, a program that finishes is kept for later runs."""
+    return program("run_program", code=code, thing=thing, target=target, save_as=save_as, purpose=purpose)
+
+
+@mcp.tool()
+def saved_programs() -> dict:
+    """Programs that earlier runs wrote and kept: name and purpose. Start one with run_saved_program."""
+    return call("saved_programs")
+
+
+@mcp.tool()
+def run_saved_program(name: str, thing: str = "", target: str = "") -> list:
+    """Start a kept program, with the names of the thing and the target it should work on."""
+    return program("run_saved", name=name, thing=thing, target=target)
+
+
+@mcp.tool()
 def move_to_pose(x: float, y: float, z: float) -> list:
     """Move the gripper in a straight line to a position, keeping its orientation. Stops the policy.
     No obstacle avoidance: lift before travelling sideways. Returns camera images."""

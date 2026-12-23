@@ -18,5 +18,7 @@ First repair the scene, then let the policy do the work again. You choose what t
    starts best. Then `watch` and verify as usual. If the policy goes for the wrong object, `stop_wam`, then
    `approach_object` with the right one and `wam_act` again: it tends to take whatever is under the gripper.
 4. If the policy fails at the same step again, do that step with a program instead, and do not hand back a third time:
-   `cap_pick_and_place` to put an object on or in something, `cap_open_drawer` for drawers.
+   `cap_pick_and_place` to put an object on or in something, `cap_open_drawer` for drawers. If none fits (push, nudge,
+   turn, tip over), look at `saved_programs`, or write one with `run_program`: short, one idea, and let it `fail`
+   when it did not work. Give it a name with `save_as` if it could help another time.
 5. `check_scene` until it matches the goal. A program that reports ok is not proof.
