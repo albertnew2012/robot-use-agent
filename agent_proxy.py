@@ -4,7 +4,8 @@ Claude Code sends the same earlier message once as a list of parts and once as p
 token budget. A local model then finds a difference near the start and reads the whole conversation again at every
 step: 20 to 30 seconds for each call late in a run.
 It also ends endless thinking: after THINK characters without an answer the model is asked again, with the end of its
-own thoughts and thinking switched off, to say what it does next. Standard library only.
+own thoughts and thinking switched off, to say what it does next. And it wakes Ollama up when that no longer answers.
+Standard library only.
 
     python3 agent_proxy.py            # listens on 11500, passes on to Ollama on 11434
 """
@@ -12,11 +13,13 @@ import http.server
 import json
 import socketserver
 import sys
+import time
 import urllib.error
 import urllib.request
 
 OLLAMA = "http://localhost:11434"
 THINK = 9000  # characters, about 40 seconds
+SILENCE = 120  # seconds without a word before the model is loaded anew
 
 
 def plain(content):
@@ -54,6 +57,22 @@ def decide_now(body, thoughts):
     return dict(body, messages=body["messages"][:-1] + [dict(last, content=parts)], thinking={"type": "disabled"})
 
 
+def ask(path, data, headers, model):
+    """Sends a request to Ollama. Ollama can get stuck on a request that was broken off: loading the model anew helps."""
+    request = urllib.request.Request(OLLAMA + path, data, headers)
+    try:
+        return urllib.request.urlopen(request, timeout=SILENCE)
+    except TimeoutError:
+        print(time.strftime("%H:%M:%S"), "STUCK: no answer for %d s, loading the model anew" % SILENCE, flush=True)
+    unload = json.dumps({"model": model, "keep_alive": 0}).encode()
+    urllib.request.urlopen(urllib.request.Request(OLLAMA + "/api/generate", unload), timeout=30).read()
+    for _ in range(30):
+        if not json.load(urllib.request.urlopen(OLLAMA + "/api/ps", timeout=30))["models"]:
+            break
+        time.sleep(1)
+    return urllib.request.urlopen(request, timeout=600)
+
+
 def events(answer):
     """Server-sent events, one at a time."""
     lines = []
@@ -84,11 +103,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             return
         answer.close()
-        print("cut after %d characters of thinking" % len(thoughts), flush=True)
+        print(time.strftime("%H:%M:%S"), "cut after %d characters of thinking" % len(thoughts), flush=True)
+        time.sleep(1)  # asked again at once, Ollama got stuck one time in about twenty
         index = e.get("index", 0)
         self.event("content_block_stop", {"type": "content_block_stop", "index": index})
-        again = urllib.request.urlopen(urllib.request.Request(
-            OLLAMA + self.path, json.dumps(decide_now(body, thoughts)).encode(), headers), timeout=600)
+        again = ask(self.path, json.dumps(decide_now(body, thoughts)).encode(), headers, body.get("model"))
         for _, e in events(again):
             if e.get("type") in (None, "message_start"):
                 continue
@@ -109,7 +128,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "accept-encoding")}
         try:
-            answer = urllib.request.urlopen(urllib.request.Request(OLLAMA + self.path, data, headers), timeout=600)
+            answer = ask(self.path, data, headers, body.get("model"))
         except urllib.error.HTTPError as e:
             answer = e
         try:
