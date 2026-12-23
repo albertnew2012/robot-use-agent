@@ -350,7 +350,7 @@ class CameraWorld:
             p = self.points(n)
             low, high = p.min(0), p.max(0)
             middle, half = (low + high) / 2, (high - low) / 2
-            if high[2] - low[2] < 0.035 or self.lean(n)[1] > 0.4:
+            if not 0.035 < high[2] - low[2] < 0.18 or self.lean(n)[1] > 0.4 or "handle" in self.things[n]["label"]:
                 continue
             inner = self.every[np.all(np.abs(self.every[:, :2] - middle[:2]) < 0.45 * half[:2], axis=1)]
             inner = inner[(inner[:, 2] > low[2] - 0.01) & (inner[:, 2] < high[2] + 0.02)]
@@ -365,33 +365,40 @@ class CameraWorld:
 
     def drawers(self):
         """Drawers, from their handles: a drawer opens square to its handle, away from the furniture behind it."""
-        handles = [n for n in self.names() if "handle" in self.things[n]["label"]]
-        out = {}
-        columns = []
-        for n in sorted(handles, key=lambda n: -self.first_position(n)[2]):  # handles above each other: one cabinet
+        seen = []
+        for n in self.names():
+            if "handle" not in self.things[n]["label"]:
+                continue
+            p, at = self.points(n), self.position(n)
+            flat = p[:, :2] - p[:, :2].mean(0)
+            _, axes = np.linalg.eigh(flat.T @ flat)
+            way = np.append(axes[:, 0], 0.0)
+            behind = self.scene[np.linalg.norm(self.scene[:, :2] - at[:2], axis=1) < 0.2]
+            if len(behind) and (behind.mean(0) - at) @ way > 0:
+                way = -way
+            seen.append((n, at, way))
+        columns = []  # handles above each other, in line and facing the same way: one cabinet
+        for n, at, way in sorted(seen, key=lambda h: -h[1][2]):
+            across = np.array([-way[1], way[0], 0.0])
             for c in columns:
-                if np.linalg.norm(self.first_position(c[0])[:2] - self.first_position(n)[:2]) < 0.05:
-                    c.append(n)
+                if way @ c[0][2] > 0.9 and abs((at - c[0][1]) @ across) < 0.05 and np.linalg.norm(at - c[0][1]) < 0.4:
+                    c.append((n, at, way))
                     break
             else:
-                columns.append([n])
+                columns.append([(n, at, way)])
+        out = {}
         for i, c in enumerate(columns):
             words = {1: ["only"], 2: ["top", "bottom"], 3: ["top", "middle", "bottom"]}.get(
                 len(c), ["level_%d_from_top" % (k + 1) for k in range(len(c))])
-            for n, word in zip(c, words):
-                p, at = self.points(n), self.position(n)
-                flat = p[:, :2] - p[:, :2].mean(0)
-                _, axes = np.linalg.eigh(flat.T @ flat)
-                way = np.append(axes[:, 0], 0.0)
-                behind = self.scene[np.linalg.norm(self.scene[:, :2] - at[:2], axis=1) < 0.2]
-                if len(behind) and (behind.mean(0) - at) @ way > 0:
-                    way = -way
+            way = c[0][2]
+            # Shut is where the innermost handle of the cabinet is, now or at the first look.
+            shut = min(min(at @ way, self.first_position(n) @ way) for n, at, _ in c)
+            for (n, at, _), word in zip(c, words):
+                p = self.points(n)
                 reach = p @ way
-                grip = p[reach > reach.max() - 0.012]
                 name = "drawer_" + word + ("_%d" % (i + 1) if len(columns) > 1 else "")
-                shut = float((at - self.first_position(n)) @ way)
-                out[name] = dict(way=way, open=float(np.clip(shut / self.TRAVEL, 0, 1)), travel=self.TRAVEL,
-                                 handle=_middle(grip), thing=n)
+                out[name] = dict(way=way, open=float(np.clip((at @ way - shut) / self.TRAVEL, 0, 1)), travel=self.TRAVEL,
+                                 handle=_middle(p[reach > reach.max() - 0.012]), thing=n)
         return out
 
     def locate(self, name):
