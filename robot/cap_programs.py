@@ -205,25 +205,33 @@ def pick_and_place(robot, name, target):
         world = robot.world
         regions = robot._on_sim(world.regions)
         inside = target if target in regions else target + "_contain_region"
-        if inside not in regions:  # onto an object
-            x, y, z = _where(robot, target)
+        if inside in regions:
+            centre, half = regions[inside]
+            floor = float(centre[2] - half[2])
+        else:  # onto an object
+            inside = target
             surface = robot._on_sim(lambda: world.points(target))
+            centre, half = (surface.min(0) + surface.max(0)) / 2, np.ptp(surface, axis=0) / 2
+            x, y, z = _where(robot, target)
             near = surface[np.hypot(surface[:, 0] - x, surface[:, 1] - y) < 0.03]
-            _put(robot, name, reach, x, y, float(near[:, 2].max()) if len(near) else z)
-            return "let go of %s on %s; check the images" % (name, target)
-        centre, half = regions[inside]
+            floor = float(near[:, 2].max()) if len(near) else float(surface[:, 2].max() if half[2] < 0.02 else z)
         x, y = centre[0], centre[1]
-        mine = robot._on_sim(lambda: world.cloud([name], 0.01))[:, :2] - _where(robot, name)[:2]
-        around = robot._on_sim(lambda: world.cloud([n for n in robot.objects() if n not in (name, target)], 0.01))
-        around = around[np.linalg.norm(around[:, :2] - centre[:2], axis=1) < max(half[:2]) + 0.15][:, :2]
-        if len(around):  # share the region: near the middle, but with room for the real outlines
+        foot = robot._on_sim(lambda: world.foot(name))
+        mine = robot._on_sim(lambda: world.cloud([name], 0.01))[:, :2] - foot
+        others = [n for n in robot.objects() if n not in (name, target) and not n.startswith("drawer_handle")]
+        around = robot._on_sim(lambda: world.cloud(others, 0.01))
+        around = around[(np.linalg.norm(around[:, :2] - centre[:2], axis=1) < max(half[:2]) + 0.15) & (around[:, 2] > floor + 0.01)]
+        around = around[:, :2]
+        close = len(around) and np.all(np.abs(around - centre[:2]) < half[:2] + 0.03, axis=1).any()
+        if close:  # share the place: near the middle, but with room for the real outlines
             inner = np.maximum(half[:2] - 0.015, 0)
             grid = [centre[:2] + inner * [a, b] for a in np.linspace(-1, 1, 9) for b in np.linspace(-1, 1, 9)]
             room = [np.min(np.linalg.norm((mine + g)[:, None] - around[None], axis=2)) for g in grid]
             x, y = max(zip(room, grid), key=lambda t: min(t[0], 0.03) - 0.1 * np.linalg.norm(t[1] - centre[:2]))[1]
-        narrow = max(half[:2]) / max(min(half[:2]), 1e-3) > 1.3
+        narrow = inside != target and max(half[:2]) / max(min(half[:2]), 1e-3) > 1.3 or target in regions and \
+            max(half[:2]) / max(min(half[:2]), 1e-3) > 1.3
         along = (0.0 if half[0] > half[1] else math.pi / 2) if narrow else None
-        _put(robot, name, reach, x, y, float(centre[2] - half[2]), along)
+        _put(robot, name, reach, x, y, floor, along)
         return "let go of %s in %s; check the images" % (name, inside)
 
     return _run(robot, name, body, check)

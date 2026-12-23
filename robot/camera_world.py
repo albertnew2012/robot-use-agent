@@ -384,7 +384,7 @@ class CameraWorld:
                     continue
                 under = q[np.hypot(q[:, 0] - at[0], q[:, 1] - at[1]) < 0.03]
                 flat = np.ptp(q[:, 2]) < 0.035  # a burner or plate: its middle is hidden by what stands on it
-                over = np.all(np.abs(at[:2] - _middle(q)[:2]) < 0.4 * np.ptp(q[:, :2], axis=0))
+                over = np.all(np.abs(at[:2] - _middle(q)[:2]) < 0.5 * np.ptp(q[:, :2], axis=0))
                 if (len(under) > 5 and abs(np.percentile(under[:, 2], 90) - p[:, 2].min()) < 0.015) or \
                         (flat and over and abs(np.median(q[:, 2]) - p[:, 2].min()) < 0.02 and np.ptp(p[:, 2]) > 0.03):
                     spots.append(m)
