@@ -57,6 +57,22 @@ class LiberoWorld:
         self.start_joints = self.joints()
         self.host, self.port, self.shapes = host, port, {}
 
+    # ---- what the programs need to know; cameras.py answers the same questions from pictures ----
+    def position(self, name):
+        return np.array(self.obs[name + "_pos"])
+
+    def first_position(self, name):
+        return self.start_obs[name + "_pos"]
+
+    def hand_quat(self):
+        return np.array(self.obs["robot0_eef_quat"])
+
+    def base(self):
+        return np.array(self.env.sim.data.get_body_xpos("robot0_base")[:2])
+
+    def fixtures(self):
+        return list(self.env.env.fixtures_dict)
+
     def lean(self, name):
         """How far an object leans from the way it stood at the start: (axis, angle in radians)."""
         key = name + "_quat"
@@ -146,7 +162,7 @@ class LiberoWorld:
 
     def tilt(self, name, angle):
         """Rotation that leans the hand outwards, away from the robot, so that it reaches further."""
-        out = np.array(self.obs[name + "_pos"][:2]) - self.env.sim.data.get_body_xpos("robot0_base")[:2]
+        out = self.position(name)[:2] - self.base()
         out = out / np.linalg.norm(out)
         return np.array([out[1] * math.sin(angle / 2), -out[0] * math.sin(angle / 2), 0.0, math.cos(angle / 2)])
 
@@ -158,9 +174,9 @@ class LiberoWorld:
         looked at in a tilted frame, in which the hand again comes straight from above.
         """
         lean = self.tilt(name, tilt)
-        frame, origin = T.quat2mat(lean), np.array(self.obs[name + "_pos"])
+        frame, origin = T.quat2mat(lean), self.position(name)
         own = (self.cloud([name]) - origin) @ frame
-        around = [n for n in self.names() + list(self.env.env.fixtures_dict) if n != name]
+        around = [n for n in self.names() + self.fixtures() if n != name]
         grid = np.linspace(-0.25, 0.25, 34)
         table = np.array([(origin[0] + a, origin[1] + b, self.table_height()) for a in grid for b in grid])
         other = (np.concatenate([self.cloud(around), table]) - origin) @ frame

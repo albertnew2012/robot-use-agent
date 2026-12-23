@@ -21,7 +21,7 @@ def _eef(robot):
 
 def _go(robot, xyz, quat=None, within=0.01):
     if quat is None:
-        quat = robot._on_sim(lambda: np.array(robot.world.obs["robot0_eef_quat"]))
+        quat = robot._on_sim(lambda: robot.world.hand_quat())
     return robot._primitive("move", 12.0, target=[float(v) for v in xyz], quat=quat, within=within)
 
 
@@ -57,7 +57,7 @@ def _grasp(robot, name, allow=None):
     if robot._on_sim(world.joint_margin) < 0.2:  # an arm at a joint limit gets stuck: start from a good posture
         robot.home()
     far = robot._on_sim(lambda: float(np.linalg.norm(
-        world.obs[name + "_pos"][:2] - world.env.sim.data.get_body_xpos("robot0_base")[:2])))
+        world.position(name)[:2] - world.base())))
     tried, tilts = [], [0.45, 0.8, 0.0] if far > 0.76 else [0.0, 0.45, 0.8]
     for tilt in tilts:  # straight down where possible; leaning outwards to reach far away
         missed_pose = []
@@ -125,7 +125,7 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
 
     def centre():
         p = world.points(name)
-        return (p[:, :2].min(0) + p[:, :2].max(0)) / 2 if along is not None else np.array(world.obs[name + "_pos"][:2])
+        return (p[:, :2].min(0) + p[:, :2].max(0)) / 2 if along is not None else world.position(name)[:2]
 
     _clear_height(robot, name, x, y)
     _go(robot, _eef(robot), robot._on_sim(lambda: world.upright_quat(name)))
@@ -133,11 +133,11 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
         axis, stretch = robot._on_sim(lambda: world.long_axis(name))
         if stretch > 1.3:
             turn = (along - axis + math.pi / 2) % math.pi - math.pi / 2
-            _go(robot, _eef(robot), robot._on_sim(lambda: world.turned(world.obs["robot0_eef_quat"], turn)))
+            _go(robot, _eef(robot), robot._on_sim(lambda: world.turned(world.hand_quat(), turn)))
     if as_before:
         turn = robot._on_sim(lambda: world.turn_from_start(name))
         if abs(turn) > 0.1:
-            _go(robot, _eef(robot), robot._on_sim(lambda: world.turned(world.obs["robot0_eef_quat"], turn)))
+            _go(robot, _eef(robot), robot._on_sim(lambda: world.turned(world.hand_quat(), turn)))
     _clear_height(robot, name, x, y)
     height = _eef(robot)[2]
     for _ in range(4):  # by where the object is, not the hand
@@ -251,7 +251,7 @@ def _raise_fallen(robot, name):
     along = robot._on_sim(lambda: world.points(name) @ top)
     # Hold it well above its foot, or the level hand would hit the table when setting it down.
     reach = _grasp(robot, name, lambda p: p["spot"] @ top - along.min() > 0.05)
-    base = robot._on_sim(lambda: np.array(world.env.sim.data.get_body_xpos("robot0_base")[:2]))
+    base = robot._on_sim(lambda: world.base())
     x, y = _clear_spot(robot, name, base[0] + 0.58, base[1], 0.0)  # a level hand needs room behind it
     out = math.atan2(y - base[1], x - base[0])
     for swing in (0.0, 0.6, -0.6):  # the hand may point any way that the arm can reach
@@ -303,8 +303,8 @@ def stand_up(robot, name, back=True):
         others = robot._on_sim(lambda: world.cloud([n for n in _names(robot) if n != name], 0.01))[:, :2]
         table = robot._on_sim(world.table_height)
         room = lambda s: np.hypot(others[:, 0] - s[0], others[:, 1] - s[1]).min()
-        first = world.start_obs[name + "_pos"]
-        height = robot._on_sim(lambda: world.obs[name + "_pos"][2] - world.points(name)[:, 2].min())
+        first = world.first_position(name)
+        height = robot._on_sim(lambda: world.position(name)[2] - world.points(name)[:, 2].min())
         if back and room(first[:2]) > size + 0.01 and abs(first[2] - height - table) < 0.04:
             _put(robot, name, reach, first[0], first[1], table, None, True)
             robot.home()
@@ -414,4 +414,4 @@ def open_drawer(robot, name):
 
 def _names(robot):
     """Everything on the table, fixtures included, for keeping clear of it."""
-    return robot.objects() + list(robot.world.env.env.fixtures_dict)
+    return robot.objects() + robot.world.fixtures()
