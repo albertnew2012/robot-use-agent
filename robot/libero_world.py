@@ -283,7 +283,7 @@ class LiberoWorld:
                 if m != n and np.all(np.abs(at[:2] - (a + b)[:2] / 2) < (b - a)[:2] * 0.4) and a[2] + 0.004 < low < b[2] + 0.02:
                     spots.append(m)
             for m, (centre, half) in self.regions().items():
-                if not m.startswith(n) and np.all(np.abs(at[:2] - centre[:2]) < half[:2]) and -0.03 < low - (centre[2] - half[2]) < 2 * half[2] + 0.02:
+                if not m.startswith(n) and np.all(np.abs(at[:2] - centre[:2]) < half[:2]) and -0.03 < low - (centre[2] - half[2]) < 2 * half[2] + 0.06:
                     spots.append(m)
             out[n] = dict(position=at.round(3).tolist(), leans_degrees=int(round(math.degrees(self.lean(n)[1]))),
                           on_or_in=spots or ["table or other surface"])
