@@ -31,11 +31,12 @@ for tag in tags:
                     finisher = "policy"
                 elif n in ("cap_pick_and_place", "cap_open_drawer", "cap_close_drawer", "run_program", "run_saved_program", "set_gripper"):
                     finisher = "program"
-    says_done = bool(re.search(r"\b(done|complete|success|achieved|reached|finished)", claim[:400], re.I)) and not re.search(
-        r"\b(not (been )?(solved|complete|reached|achieved)|fail|blocked|unable|could not|incomplete)", claim[:400], re.I)
+    # An agent that ends by itself says it is done, unless it admits that it failed.
+    admits = bool(re.search(r"\b(not (been )?(solved|complete|reached|achieved)|failed to|unable|could not|incomplete)", claim[:400], re.I))
+    says_done = bool(claim) and not admits
     solved, false_claims = solved + bool(won), false_claims + (says_done and not won)
     seconds.append(took)
     print("%-34s %-10s %4d s  policy starts %d, programs %d, last to act: %-8s%s" % (
-        tag, "SOLVED" if won else "not solved", took, starts, programs, finisher, "  CLAIMED DONE" if says_done and not won else ""))
+        tag, "SOLVED" if won else "not solved", took, starts, programs, finisher, "" if won or not claim else "  SAYS IT FAILED" if admits else "  CLAIMED DONE"))
 if seconds:
     print("\n%d of %d solved, %d false claims, median %d s" % (solved, len(seconds), false_claims, sorted(seconds)[len(seconds) // 2]))
