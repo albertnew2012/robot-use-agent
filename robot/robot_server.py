@@ -325,6 +325,8 @@ class Robot:
         return cap_programs.close_drawer(self, name)
 
     def set_gripper(self, closed):
+        if not closed and hasattr(self.world, "detach"):
+            self._on_sim(self.world.detach)
         return self._primitive("gripper", 1.0, grip=1.0 if closed else -1.0)
 
     def disturb(self, name):  # for you, not the agent: nudge an object mid-run

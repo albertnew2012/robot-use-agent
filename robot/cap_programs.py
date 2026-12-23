@@ -31,6 +31,8 @@ def _reach(robot, name):
 
 
 def _held(robot, name, reach):
+    if getattr(robot.world, "hold", None) and robot.status()["gripper_width"] < robot.world.empty_width:
+        return False  # cameras cannot follow it in the hand; an empty gripper can be felt
     return abs(_reach(robot, name) - reach) < 0.035
 
 
@@ -83,6 +85,8 @@ def _grasp(robot, name, allow=None):
             _go(robot, spot, quat, 0.005)
             off = np.linalg.norm(_eef(robot) - spot)
             width = robot.set_gripper(True)["gripper_width"]
+            if width >= world.empty_width:
+                robot._on_sim(lambda: world.attach(name))
             reach = _reach(robot, name)
             _go(robot, hover, quat)
             _rise(robot, name)
@@ -156,8 +160,10 @@ def _put(robot, name, reach, x, y, floor, along=None, as_before=False):
 
 
 def _run(robot, name, body, check=None):
+    robot._on_sim(robot.world.look)
     try:
         result, ok = body(), True
+        robot._on_sim(robot.world.look)
         problem = check() if check else None
         if problem:
             result, ok = problem, False
@@ -239,6 +245,7 @@ def _raise_if_fallen(robot, name):
         except Failed:
             robot.set_gripper(False)
             robot.home()
+            robot._on_sim(robot.world.look)
             if last:
                 raise
 
@@ -278,6 +285,7 @@ def _raise_fallen(robot, name):
     _go(robot, _eef(robot) - away * 0.1)
     _rise(robot)
     robot.home()
+    robot._on_sim(world.look)
 
 
 def stand_up(robot, name, back=True):
@@ -323,6 +331,7 @@ def stand_up(robot, name, back=True):
             pass
         robot.set_gripper(False)  # slipped or fell over again: once more from the new situation
         robot.home()
+        robot._on_sim(robot.world.look)
         return body()
 
     return _run(robot, name, body_twice, check)

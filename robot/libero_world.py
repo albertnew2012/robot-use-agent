@@ -73,6 +73,15 @@ class LiberoWorld:
     def fixtures(self):
         return list(self.env.env.fixtures_dict)
 
+    def look(self, prompts=()):
+        """Nothing to do: the simulator always knows. The camera world takes pictures here."""
+
+    def attach(self, name):
+        pass
+
+    def detach(self):
+        pass
+
     def lean(self, name):
         """How far an object leans from the way it stood at the start: (axis, angle in radians)."""
         key = name + "_quat"

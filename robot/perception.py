@@ -11,10 +11,23 @@ import urllib.request
 
 import numpy as np
 from PIL import Image
+from robosuite.utils import transform_utils as T
 
 SAM3 = os.environ.get("SAM3_URL", "http://127.0.0.1:8020")
 CAMERAS = ("agentview", "frontview", "sideview", "birdview")
 SIZE = 1024
+
+
+def aim_cameras(sim, target):
+    """Place the three cameras that the policy does not use: one above the table and one on each side."""
+    for name, offset in (("birdview", (0.02, 0.0, 0.95)), ("sideview", (0.3, 0.7, 0.5)), ("frontview", (0.3, -0.7, 0.5))):
+        i, offset = sim.model.camera_name2id(name), np.array(offset)
+        back = offset / np.linalg.norm(offset)  # a camera looks along its own -z
+        right = np.cross([-1.0, 0.0, 0.0] if name == "birdview" else [0.0, 0.0, 1.0], back)
+        right = right / np.linalg.norm(right)
+        q = T.mat2quat(np.stack([right, np.cross(back, right), back], 1))
+        sim.model.cam_pos[i], sim.model.cam_quat[i], sim.model.cam_fovy[i] = target + offset, q[[3, 0, 1, 2]], 50
+    sim.forward()
 
 
 def capture(sim, cameras=CAMERAS):
@@ -83,6 +96,16 @@ def _shrink(mask, n=2):
     return mask
 
 
+def grow(mask, n=4):
+    for _ in range(n):
+        mask = mask | np.roll(mask, 1, 0) | np.roll(mask, -1, 0) | np.roll(mask, 1, 1) | np.roll(mask, -1, 1)
+    return mask
+
+
+def _centre(p):
+    return (p.min(0) + p.max(0)) / 2
+
+
 def _shared(a, b, cell=0.015):
     """Share of the smaller cloud that lies in or next to the other one."""
     if len(a) > len(b):
@@ -94,8 +117,9 @@ def _shared(a, b, cell=0.015):
     return float(np.mean([tuple(k) in grown for k in np.round(a / cell).astype(int)]))
 
 
-def find(views, prompts, least=0.4):
-    """All things matching the prompts: [{labels: {prompt: score}, points, seen: {camera: mask}}], merged over cameras."""
+def find(views, prompts, low, high, least=0.35):
+    """All things matching the prompts: [{labels: {prompt: score}, points, seen: {camera: mask}}], merged over cameras.
+    Only inside the box from low to high: the rest of the room does not matter."""
     things = []
     for camera, (rgb, points) in views.items():
         here = []
@@ -105,16 +129,27 @@ def find(views, prompts, least=0.4):
                     continue
                 for t in here:  # the same outline under another name
                     other = t["seen"][camera]
-                    if (mask & other).sum() > 0.7 * (mask | other).sum():
+                    both = (mask & other).sum()
+                    if both > 0.7 * (mask | other).sum() or (both > 0.9 * mask.sum() and prompt in t["labels"]):
                         t["labels"][prompt] = max(score, t["labels"].get(prompt, 0))
                         break
                 else:
-                    cloud = _largest(thin(points[_shrink(mask)]))
+                    cloud = thin(points[_shrink(mask)])
+                    inside = np.all((cloud > low) & (cloud < high), axis=1)
+                    if inside.sum() < 20 or inside.mean() < 0.6:
+                        continue
+                    cloud = _largest(cloud[inside])
                     if len(cloud) > 20:
                         here.append(dict(labels={prompt: score}, points=cloud, seen={camera: mask}))
         for t in here:
-            match = max(things, key=lambda o: _shared(o["points"], t["points"]), default=None)
-            if match is not None and camera not in match["seen"] and _shared(match["points"], t["points"]) > 0.35:
+            def alike(o):
+                same = set(o["labels"]) & set(t["labels"])
+                apart = np.linalg.norm(_centre(o["points"]) - _centre(t["points"]))
+                sizes = np.linalg.norm(np.ptp(o["points"], axis=0) - np.ptp(t["points"], axis=0))
+                return _shared(o["points"], t["points"]) + (0.4 if same and apart < 0.025 and sizes < 0.035 else 0)
+
+            match = max((o for o in things if camera not in o["seen"]), key=alike, default=None)
+            if match is not None and alike(match) > 0.35:
                 match["points"] = thin(np.concatenate([match["points"], t["points"]]))
                 match["seen"].update(t["seen"])
                 for k, v in t["labels"].items():
