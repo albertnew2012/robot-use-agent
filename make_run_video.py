@@ -13,7 +13,7 @@ import subprocess
 import sys
 import textwrap
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 FPS, W, H, CAM, HZ = 10, 1280, 720, 720, 20
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans%s.ttf"
@@ -72,7 +72,7 @@ def main():
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(FPS),
          "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", "-movflags", "+faststart", out],
         stdin=subprocess.PIPE)
-    state = dict(step=0, cam=shots[steps[0]], wrist=None, say="", calls=[], alert=None, status="THINKING")
+    state = dict(step=0, cam=shots[steps[0]], wrist=None, shown=(), say="", calls=[], alert=None, status="THINKING")
     total = [0]
 
     def show(seconds):
@@ -106,8 +106,8 @@ def main():
             d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(110, 60, 20))
             d.text((x, y + 9), "ALERT: " + state["alert"][:58], font=small, fill=WHITE)
         if state["wrist"]:
-            im.paste(state["wrist"].resize((230, 230), Image.LANCZOS), (x, H - 244))
-            for i, l in enumerate(("Wrist camera",)):
+            im.paste(ImageOps.contain(state["wrist"], (230, 230), Image.LANCZOS), (x, H - 244))
+            for i, l in enumerate(state["shown"]):
                 d.text((x + 242, H - 244 + 18 * i), l, font=small, fill=GREY)
         n = max(1, round(seconds * FPS))
         enc.stdin.write(im.tobytes() * n)
@@ -137,7 +137,7 @@ def main():
                     state.update(step=s, cam=shots[s], status="ROBOT MOVING")
                     side = run / ("%06d_wrist.jpg" % s)
                     if side.exists():
-                        state["wrist"] = Image.open(side).convert("RGB")
+                        state.update(wrist=Image.open(side).convert("RGB"), shown=("Wrist camera",))
                     if hit:
                         state["alert"] = hit[-1]
                     show(gap / HZ)
@@ -147,7 +147,10 @@ def main():
             pics = [p for p in data if p["type"] == "image"]
             if pics:
                 raw = base64.b64decode(pics[-1]["source"]["data"])
-                state["wrist"] = Image.open(io.BytesIO(raw)).convert("RGB")
+                caption = " ".join(p["text"] for p in data[:data.index(pics[-1])] if p["type"] == "text")[-120:]
+                shown = (("Close-ups of what", "was found") if "close-ups" in caption else
+                         ("From above, with", "the names") if "from above" in caption else ("Wrist camera",))
+                state.update(wrist=Image.open(io.BytesIO(raw)).convert("RGB"), shown=shown)
                 show(1.0)
             if state["calls"] and state["calls"][-1][0] in ("stop_wam", "set_gripper", "move_to_pose"):
                 state["alert"] = None
