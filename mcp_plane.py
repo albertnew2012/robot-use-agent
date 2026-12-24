@@ -118,15 +118,17 @@ def cap_put_back(name: str) -> list:
 
 @mcp.tool()
 def cap_clear(name: str) -> list:
-    """Take a screw that lies on its side and lay it on a free spot of the table, out of the way. It stays lying:
-    a screw cannot be stood up again. name: screw_1 to screw_4."""
+    """Take a screw or the drill that lies on its side and lay it on a free spot of the table, out of the way.
+    It stays lying. A screw cannot be stood up again; for the drill, cap_stand_drill comes next.
+    name: screw_1 to screw_4, or drill."""
     return with_pictures(call("plane_program", name="clear", thing=name))
 
 
 @mcp.tool()
 def cap_stand_drill() -> list:
     """Stand the drill back in its stand when it lies on its side. The hand takes it near its top, lifts it, tips
-    over until the drill hangs with its bit down, and lowers it into the stand from the side."""
+    over until the drill hangs with its bit down, and lowers it into the stand from the side. Needs free table
+    around the drill: if it reports that the drill did not end upright, cap_clear the drill and try once more."""
     return with_pictures(call("plane_program", name="stand_drill"))
 
 

@@ -378,6 +378,7 @@ def stand_drill(m):
         if not reach_ok(lying, at[0], at[1]):  # turn it on the table by a quarter, and look again
             g = wrap(lying + math.pi)
             m.move([at[0], at[1], TRAVEL], g, passing=True)
+            m.move([at[0], at[1], at[2] + 0.04], g, within=0.006)
             m.move(at, g, seconds=6, within=0.002, speed=0.35)
             m.gripper(True)
             m.move([at[0], at[1], 0.10], g, seconds=4)
