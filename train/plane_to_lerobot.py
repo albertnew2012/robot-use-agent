@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
-from plane_record import pausing  # noqa: E402
+from plane_record import late_start, pausing  # noqa: E402
 
 MODALITY = {
     "state": {k: {"start": i, "end": i + 1} for i, k in enumerate(["x", "y", "z", "roll", "pitch", "yaw"])},
@@ -75,18 +75,34 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=256)
     ap.add_argument("--no-pauses", action="store_true", help="leave out the steps in which nothing happens")
+    ap.add_argument("--whole", action="store_true", help="keep the sentence for the whole assembly on the episodes recorded under it")
+    ap.add_argument("--early", default="fix", help="folders whose path does not contain this were recorded with the first programs")
     args = ap.parse_args()
     out = pathlib.Path(args.out)
     (out / "meta").mkdir(parents=True, exist_ok=True)
     (out / "data/chunk-000").mkdir(parents=True, exist_ok=True)
     tasks, episodes, index, cuts = {}, [], 0, []
-    for folder in args.folders:
-        for raw in sorted(pathlib.Path(folder, "raw").glob("*.npz")):
+    raws = [raw for folder in args.folders for raw in sorted(pathlib.Path(folder, "raw").glob("*.npz"))]
+    metas = [json.loads(str(np.load(raw)["meta"])) for raw in raws]
+    # The sentence of each step, and the one sentence that was used for every step (see train/train_small.py for
+    # why episodes recorded under that one get their step's sentence unless --whole is given).
+    steps = {}
+    for m in metas:
+        steps.setdefault(m["task"], set()).add(m["key"])
+    whole = next((t for t, keys in steps.items() if len(keys) > 1), None)
+    named = {m["key"]: m["task"] for m in metas if m["task"] != whole}
+    for t in sorted(steps):  # the same numbers for the sentences whatever the order of the folders
+        tasks.setdefault(t, len(tasks))
+    for raw, meta in zip(raws, metas):
+        if True:
             d = np.load(raw)
-            meta = json.loads(str(d["meta"]))
+            if not args.whole and meta["task"] == whole and meta["key"] in named:
+                meta["task"] = named[meta["key"]]
             task = tasks.setdefault(meta["task"], len(tasks))
             ep = len(episodes)
             keep = ~pausing(d["state"], d["action"]) if args.no_pauses else np.ones(len(d["action"]), bool)
+            if args.no_pauses and args.early not in str(raw):  # see late_start() in robot/plane_record.py
+                keep[:late_start(d["state"], d["action"])] = False
             n, state = int(keep.sum()), steady_turn(d["state"])[keep]
             action = d["action"].astype(np.float32)[keep]
             action[:, 6] = (action[:, 6] < 0).astype(np.float32)  # ours: -1 open, +1 closed

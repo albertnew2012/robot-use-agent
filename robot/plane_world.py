@@ -61,6 +61,7 @@ def axis_angle(q):
     return np.zeros(3) if n < 1e-9 else q[1:] / n * 2 * math.atan2(n, q[0])
 
 
+DRILL_IN = 0.012  # the same for the drill and its stand
 SCREW_IN = 0.008  # metres from a hole's middle within which a screw that is let go slides in
 SLIDE_IN = (0.020, 12.0)  # metres and degrees from its seat within which a body or wing that is let go slides in
 
@@ -436,9 +437,26 @@ class PlaneWorld:
                     new = np.array([x + 0.6 * off[0], y + 0.6 * off[1], max(rel[2], top + 0.002)])
                 self.set_pose(screw, bpos + rotate(bquat, new), bquat)
 
+    def _drill_in(self):
+        """And for the drill: let go upright within DRILL_IN of the middle of its stand, it slides down into it."""
+        if self.grip > 0 or self.drill_home() or self._tcp()[0][2] < self.pose("drill")[0][2] + P.DRILL_TOP + 0.01:
+            return
+        rel, q = self._rel("drill", "drill_stand")
+        seat = P.STAND_TOP - P.DRILL_BIT
+        lean = math.degrees(math.acos(float(np.clip(rotate(q, [0, 0, 1.0])[2], -1, 1))))
+        if np.linalg.norm(rel[:2]) > DRILL_IN or not seat - 0.003 < rel[2] < seat + 0.04 or lean > 20:
+            return
+        spos, squat = self.pose("drill_stand")
+        if np.linalg.norm(rel[:2]) < 0.002:
+            new = np.array([0.0, 0.0, seat])
+        else:
+            new = np.array([0.6 * rel[0], 0.6 * rel[1], max(rel[2], seat + P.DRILL_BIT + 0.002)])
+        self.set_pose("drill", spos + rotate(squat, new), quat_mul(squat, yaw_quat(yaw_of(q))))
+
     def _rules(self):
         self._slide_in()
         self._screws_in()
+        self._drill_in()
         dpos, dquat = self.pose("drill")
         upright = np.dot(rotate(dquat, [0, 0, 1.0]), [0, 0, 1.0]) > 0.95
         for screw in P.SCREWS:
