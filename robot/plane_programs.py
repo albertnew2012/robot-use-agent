@@ -44,6 +44,12 @@ class DirectMover:
     def width(self):
         return self.world.observe()["gripper_width"]
 
+    def held(self):
+        return self.world.held()
+
+    def tight(self, hole):
+        return self.world.tight(hole)
+
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         """passing: a point on the way, where it is enough to come near without settling.
         quat: any orientation of the hand, instead of pointing down with a turn of yaw."""
@@ -91,6 +97,12 @@ class ServerMover:
 
     def width(self):
         return self.robot.status()["gripper_width"]
+
+    def held(self):
+        return self.robot._on_sim(self.world.held)
+
+    def tight(self, hole):
+        return self.robot._on_sim(lambda: self.world.tight(hole))
 
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         self.yaw = self.yaw if yaw is None else yaw
@@ -187,18 +199,26 @@ def let_go(m, up=0.10):
     m.move([here[0], here[1], min(here[2] + up, TRAVEL)], seconds=4)
 
 
+def place_body(m, hold):
+    base = m.pose("wheel_base")
+    carry_to(m, hold, frame(base, P.BODY_ON_BASE), yaw_of(base[1]))
+    let_go(m)
+
+
 def put_body(m):
     base = m.pose("wheel_base")
-    hold = pick(m, "body", wrap(yaw_of(base[1]) - yaw_of(m.pose("body")[1])), base[0])
-    carry_to(m, hold, frame(base, P.BODY_ON_BASE), yaw_of(base[1]))
+    place_body(m, pick(m, "body", wrap(yaw_of(base[1]) - yaw_of(m.pose("body")[1])), base[0]))
+
+
+def place_wing(m, hold):
+    body = m.pose("body")
+    carry_to(m, hold, frame(body, P.WING_ON_BODY), yaw_of(body[1]))
     let_go(m)
 
 
 def put_wing(m):
     body = m.pose("body")
-    hold = pick(m, "top_wing", wrap(yaw_of(body[1]) - yaw_of(m.pose("top_wing")[1])), body[0])
-    carry_to(m, hold, frame(body, P.WING_ON_BODY), yaw_of(body[1]))
-    let_go(m)
+    place_wing(m, pick(m, "top_wing", wrap(yaw_of(body[1]) - yaw_of(m.pose("top_wing")[1])), body[0]))
 
 
 def free_screw(m):
@@ -223,11 +243,7 @@ def hole_top(m, hole):
     return frame(body, [x, y, P.BODY_TOP + (P.WING_THICK if on else 0.0)]), yaw_of(body[1])
 
 
-def put_screw(m, hole):
-    screw = free_screw(m)
-    if screw is None:
-        return "no screw stands upright outside the airplane"
-    hold = pick(m, screw)
+def place_screw(m, hold, hole):
     top, yaw = hole_top(m, hole)
     # The fingers come down on the body's two sides: along the body they would meet the tail fin or the wing's knob.
     turn = hold[1] + easiest((yaw, yaw + math.pi), top)
@@ -235,8 +251,15 @@ def put_screw(m, hole):
     let_go(m, 0.08)
 
 
-def tighten(m, hole):
-    hold = pick(m, "drill")
+def put_screw(m, hole):
+    screw = free_screw(m)
+    if screw is None:
+        return "no screw stands upright outside the airplane"
+    place_screw(m, pick(m, screw), hole)
+
+
+def press_screw(m, hold, hole):
+    """The drill, held, with its bit on the screw's head until the screw has gone down; then up again."""
     top, _ = hole_top(m, hole)
     head = top + np.array([0.0, 0.0, P.SCREW_SINK + 0.010])  # the head's top while the screw is not yet down
     here = hand_yaw(m)  # the drill is square: any quarter turn of the hand serves
@@ -245,11 +268,20 @@ def tighten(m, hole):
     m.wait(1.1)
     m.move([tip[0], tip[1], tip[2] - P.SCREW_SINK - 0.003], g, seconds=2.5, within=0.0015, speed=0.2)
     m.move([tip[0], tip[1], TRAVEL], g, seconds=5)
+
+
+def drill_home(m):
+    """The held drill back into its stand."""
     hold = in_hand(m, "drill")  # pressing may have shifted it between the fingers
     stand = m.pose("drill_stand")
     turn = hold[1] + easiest([yaw_of(stand[1]) - hold[1] + k * math.pi / 2 for k in range(4)], stand[0])
     carry_to(m, hold, frame(stand, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT]), turn, above=0.04, last_speed=0.3)
     let_go(m)
+
+
+def tighten(m, hole):
+    press_screw(m, pick(m, "drill"), hole)
+    drill_home(m)
 
 
 def approach(m, name):
@@ -464,6 +496,44 @@ PROGRAMS = {
 REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "put_back": put_back, "clear": clear,
            "stand_drill": lambda m, thing="": stand_drill(m),
            "take_off_wing": lambda m, thing="": take_off_wing(m), "tug_wing": lambda m, thing="": tug_wing(m)}
+
+
+def finish(m, key):
+    """A step from wherever things stand, for taking over from a policy that got stuck. What the hand holds is
+    used if it is this step's part and put away if it is not; a step that is half done is taken up where it is."""
+    hole = key.split("_")[0]
+    want = {"body": ("body",), "wing": ("top_wing",)}.get(key) or (("drill",) if key.endswith("tight") else P.SCREWS)
+    held = m.held()
+    if held in want:
+        hand, _ = m.hand()
+        if hand[2] < TRAVEL - 0.03:
+            m.move([hand[0], hand[1], TRAVEL], seconds=6, within=0.01)
+        held = m.held()  # it may have slipped out on the way up
+    if held in want and (held in ("body", "top_wing") or upright(m.pose(held))):
+        hold = in_hand(m, held)
+        if held in ("body", "top_wing"):  # these go on in one way only: can the wrist turn that far over there?
+            onto = m.pose("wheel_base" if held == "body" else "body")
+            if reach_ok(wrap(yaw_of(onto[1]) - hold[1]), onto[0][0], onto[0][1]):
+                return (place_body if held == "body" else place_wing)(m, hold)
+        elif held == "drill":
+            if not m.tight(hole):
+                press_screw(m, hold, hole)
+            return drill_home(m)
+        else:
+            return place_screw(m, hold, hole)
+    if held:
+        if held in P.SCREWS + ("drill",) and upright(m.pose(held)):
+            put_back(m, held)
+        else:
+            put_down(m)
+    if key.endswith("tight"):
+        if not upright(m.pose("drill")):
+            problem = stand_drill(m)
+            if problem:
+                return problem
+        if m.tight(hole):
+            return put_back(m, "drill")
+    return PROGRAMS[key](m)
 
 
 def stage_done(world, key):

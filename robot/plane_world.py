@@ -114,10 +114,11 @@ class PlaneWorld:
         wide = sim_utils.PinholeCameraCfg(focal_length=24.0 if old else 18.0, focus_distance=400.0, horizontal_aperture=20.955,
                                           clipping_range=(0.05, 4.0))
         kinds = ["rgb", "distance_to_image_plane"]
-        big = 512 if agent_cameras else 256
+        big = 512
         self.cams = {
             # Wide enough to keep the hand in the picture when it works at the table's edges.
-            "agentview": Camera(CameraCfg(prim_path="/World/Cams/agentview", height=big, width=big, data_types=kinds, spawn=wide)),
+            # The policy's own two pictures are always drawn at the size it was trained on, never scaled down.
+            "agentview": Camera(CameraCfg(prim_path="/World/Cams/agentview", height=256, width=256, data_types=["rgb"], spawn=wide)),
             "wrist": Camera(CameraCfg(
                 prim_path="/World/Robot/panda_hand/wrist_cam", height=256, width=256, data_types=["rgb"],
                 spawn=sim_utils.PinholeCameraCfg(focal_length=14.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.02, 3.0)),
@@ -128,10 +129,14 @@ class PlaneWorld:
         }
         self.views = {"agentview": ((1.12, 0.0, 0.80), (0.40, 0.0, 0.02))}
         if agent_cameras:
+            # For the agent and for videos: the front view again, larger and with depth, and a view from above.
+            self.cams["front"] = Camera(CameraCfg(prim_path="/World/Cams/front", height=big, width=big, data_types=kinds, spawn=wide))
             self.cams["birdview"] = Camera(CameraCfg(prim_path="/World/Cams/birdview", height=big, width=big, data_types=kinds, spawn=lens))
-            self.cams["sideview"] = Camera(CameraCfg(prim_path="/World/Cams/sideview", height=big, width=big, data_types=kinds, spawn=lens))
+            self.views["front"] = self.views["agentview"]
             self.views["birdview"] = ((0.46, 0.0, 1.25), (0.45, 0.0, 0.0))
-            self.views["sideview"] = ((0.55, 1.05, 0.60), (0.45, 0.0, 0.03))
+            if os.environ.get("PLANE_SIDEVIEW"):  # a third view, from the robot's left, for looking at tests
+                self.cams["sideview"] = Camera(CameraCfg(prim_path="/World/Cams/sideview", height=big, width=big, data_types=kinds, spawn=lens))
+                self.views["sideview"] = ((0.55, 1.05, 0.60), (0.45, 0.0, 0.03))
         self.sim.reset()
         for name, (eye, at) in self.views.items():
             self.cams[name].set_world_poses_from_view(torch.tensor([eye]), torch.tensor([at]))
@@ -484,7 +489,11 @@ class PlaneWorld:
         return np.ascontiguousarray(img)
 
     def render(self):
-        return {name: self.picture(name) for name in self.cams if name != "sideview"}
+        """What the agent is shown and what goes into videos: the front view at its larger size if there is one."""
+        out = {"agentview": self.picture("front" if "front" in self.cams else "agentview"), "wrist": self.picture("wrist")}
+        if "birdview" in self.cams:
+            out["birdview"] = self.picture("birdview")
+        return out
 
     def held(self):
         """The part between the fingers, if any."""

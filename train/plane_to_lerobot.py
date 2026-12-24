@@ -5,14 +5,22 @@
 The layout is that of the LIBERO datasets GR00T was fine-tuned on (LeRobot v2.1): one parquet file and two videos
 per episode, the state as hand position, hand turn (axis-angle) and two finger positions, the action as seven
 numbers with the gripper as 1 = open, 0 = closed. Videos are linked, not copied.
+
+With --no-pauses the steps in which nothing happens are left out (see pausing() in robot/plane_record.py), as in
+the "no_noops" LIBERO data, and the videos are written anew without those frames.
 """
 import argparse
 import json
+import multiprocessing
 import os
 import pathlib
+import sys
 
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
+from plane_record import pausing  # noqa: E402
 
 MODALITY = {
     "state": {k: {"start": i, "end": i + 1} for i, k in enumerate(["x", "y", "z", "roll", "pitch", "yaw"])},
@@ -37,6 +45,24 @@ def steady_turn(state):
     return out
 
 
+def cut_video(job):
+    """A video without the frames that are not kept."""
+    import av
+
+    src, dst, keep = job
+    with av.open(src) as cin, av.open(dst, "w") as cout:
+        stream = cout.add_stream("libx264", rate=20)
+        stream.pix_fmt, stream.options = "yuv420p", {"crf": "17"}
+        for i, frame in enumerate(cin.decode(video=0)):
+            if i == 0:
+                stream.width, stream.height = frame.width, frame.height
+            if keep[i]:
+                for packet in stream.encode(av.VideoFrame.from_ndarray(frame.to_ndarray(format="rgb24"), format="rgb24")):
+                    cout.mux(packet)
+        for packet in stream.encode():
+            cout.mux(packet)
+
+
 def video_feature(size):
     return {"dtype": "video", "shape": [size, size, 3], "names": ["height", "width", "rgb"],
             "info": {"video.height": size, "video.width": size, "video.codec": "h264", "video.pix_fmt": "yuv420p",
@@ -48,21 +74,24 @@ def main():
     ap.add_argument("folders", nargs="+")
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, default=256)
+    ap.add_argument("--no-pauses", action="store_true", help="leave out the steps in which nothing happens")
     args = ap.parse_args()
     out = pathlib.Path(args.out)
     (out / "meta").mkdir(parents=True, exist_ok=True)
     (out / "data/chunk-000").mkdir(parents=True, exist_ok=True)
-    tasks, episodes, index = {}, [], 0
+    tasks, episodes, index, cuts = {}, [], 0, []
     for folder in args.folders:
         for raw in sorted(pathlib.Path(folder, "raw").glob("*.npz")):
             d = np.load(raw)
             meta = json.loads(str(d["meta"]))
             task = tasks.setdefault(meta["task"], len(tasks))
-            n, ep = len(d["action"]), len(episodes)
-            action = d["action"].astype(np.float32).copy()
+            ep = len(episodes)
+            keep = ~pausing(d["state"], d["action"]) if args.no_pauses else np.ones(len(d["action"]), bool)
+            n, state = int(keep.sum()), steady_turn(d["state"])[keep]
+            action = d["action"].astype(np.float32)[keep]
             action[:, 6] = (action[:, 6] < 0).astype(np.float32)  # ours: -1 open, +1 closed
             pd.DataFrame({
-                "observation.state": list(steady_turn(d["state"])), "action": list(action),
+                "observation.state": list(state), "action": list(action),
                 "timestamp": (np.arange(n) / 20).astype(np.float32), "frame_index": np.arange(n), "episode_index": ep,
                 "index": np.arange(index, index + n), "task_index": task,
             }).to_parquet(out / "data/chunk-000" / ("episode_%06d.parquet" % ep))
@@ -71,9 +100,15 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.is_symlink() or target.exists():
                     target.unlink()
-                os.symlink(raw.with_name(raw.stem + "_%s.mp4" % cam).resolve(), target)
+                if args.no_pauses:
+                    cuts.append((str(raw.with_name(raw.stem + "_%s.mp4" % cam)), str(target), keep))
+                else:
+                    os.symlink(raw.with_name(raw.stem + "_%s.mp4" % cam).resolve(), target)
             episodes.append({"episode_index": ep, "tasks": [meta["task"]], "length": n})
             index += n
+    if cuts:
+        with multiprocessing.Pool(8) as pool:
+            pool.map(cut_video, cuts, chunksize=4)
     with open(out / "meta/episodes.jsonl", "w") as f:
         f.writelines(json.dumps(e) + "\n" for e in episodes)
     with open(out / "meta/tasks.jsonl", "w") as f:

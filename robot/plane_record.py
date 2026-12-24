@@ -14,6 +14,18 @@ import imageio
 import numpy as np
 
 
+def pausing(state, action):
+    """The steps of an episode in which nothing happens: no motion is asked for, the gripper is asked for what it
+    was asked before, and the fingers have come to rest. A policy that sees one moment at a time cannot tell such
+    a pause from the moment after it, and learns from them to stand still (LIBERO's data has them taken out too)."""
+    still = np.abs(action[:, :6]).max(1) < 1e-6
+    same = np.r_[True, action[1:, 6] == action[:-1, 6]]
+    width = state[:, 6] - state[:, 7]
+    moving = np.abs(np.r_[np.diff(width), 0.0]) > 2e-4
+    moving[-1] = moving[-2] if len(moving) > 1 else False
+    return still & same & ~moving
+
+
 class Recorder:
     def __init__(self, folder, seed=0, push=0.04, size=256):
         self.folder = pathlib.Path(folder)

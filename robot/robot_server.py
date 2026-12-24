@@ -172,7 +172,7 @@ class Robot:
             if holds and not self.progress.get(key):
                 self.credit[key] = who
                 self._log({"stage_done": key, "by": who})
-                if job["kind"] == "policy" and job.get("stage") == key:
+                if job["kind"] == "policy" and job.get("stage") == key and self.oracle:  # not when the agent has only pictures
                     self._event("the goal of this step holds now: stop the policy and check")
             elif self.progress.get(key) and not holds:
                 self._log({"stage_undone": key, "during": who})
@@ -491,7 +491,7 @@ class Robot:
         if name in pp.PROGRAMS:
             if self.tries.get(name, 0) < 2 and not self.free_programs:
                 return {"error": "the policy has tried this step %d time(s); a program does a step only after two tries" % self.tries.get(name, 0)}
-            note = pp.PROGRAMS[name](mover)
+            note = pp.finish(mover, name)  # from wherever things stand: what is held is used or put away first
         elif name in pp.REPAIRS:
             note = pp.REPAIRS[name](mover, thing)
         else:

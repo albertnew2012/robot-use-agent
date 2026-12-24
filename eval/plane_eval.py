@@ -65,10 +65,7 @@ def one(robot, mode, seed, seconds, retries, tag):
         for key, prompt in STAGES:
             ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
             by_policy.append(bool(ok))
-            if not ok:  # tidy up and let the program do it
-                held = [n for n, t in robot.call("scene")["objects"].items() if t["where"] == "held by the gripper"]
-                if held:
-                    robot.call("plane_program", name="put_back" if held[0].startswith(("screw", "drill")) else "put_down", thing=held[0])
+            if not ok:  # the program does it, from wherever the policy left things
                 robot.call("plane_program", name=key)
                 if not robot.score()["stages"].get(key):
                     break

@@ -1,10 +1,15 @@
-"""The learned policy for the toy airplane: GR00T N1.7, fine-tuned, behind robot/groot_server.py.
+"""The learned policies for the toy airplane, and a scripted stand-in.
+
+GrootPlanePolicy: GR00T N1.7, fine-tuned, behind robot/groot_server.py.
+SmallPlanePolicy: the small policy of robot/small_policy.py, in the simulator's own process.
+ScriptedPolicy:   the programs themselves, with slips, for testing the agent loop without a trained policy.
 
 The pictures, the state and the action are laid out as for LIBERO (two 256 pixel pictures, hand position and turn,
 two fingers; seven numbers back), so the same server and the same embodiment tag serve both.
 The Isaac Python has no msgpack_numpy, so the few lines of it that this needs are here.
 """
 import collections
+import os
 import time
 
 import msgpack
@@ -68,6 +73,41 @@ class GrootPlanePolicy:
             obs = {"observation/image": w.picture("agentview", 256), "observation/wrist_image": w.picture("wrist", 256),
                    "observation/state": w.state(), "prompt": prompt}
             self.plan.extend(np.asarray(self._ask(obs)["actions"])[: self.REPLAN])
+        return self.plan.popleft()
+
+
+class SmallPlanePolicy:
+    """The small policy: asked for the next 24 actions, of which the first REPLAN are carried out."""
+
+    REPLAN = 8
+
+    def __init__(self, world, path):
+        import torch
+
+        import small_policy
+
+        self.world, self.torch = world, torch
+        self.device = os.environ.get("SMALL_DEVICE", "cuda:0" if torch.cuda.is_available() else "cpu")
+        self.model = small_policy.load(os.path.expanduser(path), self.device)
+        self.reset()
+
+    def reset(self):
+        self.prompt, self.plan = None, collections.deque()
+
+    def action(self, prompt):
+        if prompt != self.prompt:
+            self.prompt, self.plan = prompt, collections.deque()
+        if not self.plan:
+            w, torch = self.world, self.torch
+            task = self.model.tasks.index(prompt.strip().lower().rstrip("."))
+            image, wrist = (torch.as_tensor(w.picture(cam, 256).copy()).permute(2, 0, 1)[None].to(self.device) for cam in ("agentview", "wrist"))
+            state = torch.as_tensor(w.state())[None].to(self.device)
+            with torch.no_grad(), torch.autocast(self.device.split(":")[0], dtype=torch.bfloat16):
+                rows = self.model(image, wrist, state, torch.tensor([task], device=self.device))[0].float().cpu().numpy()
+            rows = rows.astype(float)
+            rows[:, :6] = rows[:, :6].clip(-1, 1)
+            rows[:, 6] = [1.0 if g > 0 else -1.0 for g in rows[:, 6]]
+            self.plan.extend(rows[: self.REPLAN])
         return self.plan.popleft()
 
 
@@ -139,4 +179,6 @@ class ScriptedPolicy:
 def make(world):
     if world.policy_kind.startswith("scripted"):  # "scripted" or "scripted:0.3" (chance of a slip per stage)
         return ScriptedPolicy(world, float(world.policy_kind.partition(":")[2] or 0.0), seed=world.seed or 0)
+    if world.policy_kind.startswith("small:"):  # "small:checkpoints/small_v1/policy.pt"
+        return SmallPlanePolicy(world, world.policy_kind.partition(":")[2])
     return GrootPlanePolicy(world, world.host, world.port)
