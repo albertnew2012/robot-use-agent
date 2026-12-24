@@ -61,8 +61,10 @@ def axis_angle(q):
     return np.zeros(3) if n < 1e-9 else q[1:] / n * 2 * math.atan2(n, q[0])
 
 
-DRILL_IN = 0.012  # the same for the drill and its stand
-DRILL_ON = 0.012  # how far the drill's bit may be off the middle of a screw's head and still turn it
+# The drill's bit is under the drill, where neither camera sees it, and how the drill sits in the fingers differs
+# by a centimetre or two from one grasp to the next. So the drill is given what a toy drill has: a wide socket.
+DRILL_IN = 0.025  # metres from the middle of its stand within which a drill that is let go slides in
+DRILL_ON = 0.020  # how far the drill's bit may be off the middle of a screw's head and still turn it
 SCREW_IN = 0.012  # metres from a hole's middle within which a screw that is let go slides in
 SLIDE_IN = (0.020, 12.0)  # metres and degrees from its seat within which a body or wing that is let go slides in
 
@@ -441,12 +443,12 @@ class PlaneWorld:
 
     def _drill_in(self):
         """And for the drill: let go upright within DRILL_IN of the middle of its stand, it slides down into it."""
-        if self.grip > 0 or self.drill_home() or self._tcp()[0][2] < self.pose("drill")[0][2] + P.DRILL_TOP + 0.01:
+        if self.grip > 0 or self.drill_home() or self.observe()["gripper_width"] < 0.05:  # the fingers have to be off it
             return
         rel, q = self._rel("drill", "drill_stand")
         seat = P.STAND_TOP - P.DRILL_BIT
         lean = math.degrees(math.acos(float(np.clip(rotate(q, [0, 0, 1.0])[2], -1, 1))))
-        if np.linalg.norm(rel[:2]) > DRILL_IN or not seat - 0.003 < rel[2] < seat + 0.04 or lean > 20:
+        if np.linalg.norm(rel[:2]) > DRILL_IN or not seat - 0.003 < rel[2] < seat + 0.08 or lean > 25:
             return
         spos, squat = self.pose("drill_stand")
         if np.linalg.norm(rel[:2]) < 0.002:
@@ -469,7 +471,8 @@ class PlaneWorld:
                 continue
             spos, squat = self.pose(screw)
             head = spos + rotate(squat, [0.0, 0.0, P.SCREW_HEAD_TOP])
-            on = upright and np.linalg.norm((dpos - head)[:2]) < DRILL_ON and abs(dpos[2] - head[2]) < 0.006
+            # on the head, or pressed down beside it (the head stands 20 mm above the part until it is tightened)
+            on = upright and np.linalg.norm((dpos - head)[:2]) < DRILL_ON and -0.024 < dpos[2] - head[2] < 0.006
             if screw in self.sinking:
                 self.sinking[screw] += 1
                 if up < 1.5 or self.sinking[screw] > 2 * self.hz:
