@@ -23,6 +23,20 @@ MODALITY = {
 MODALITY["state"]["gripper"] = {"start": 6, "end": 8}
 
 
+def steady_turn(state):
+    """The hand's turn in the form of robot/plane_world.py's state_turn. Recordings made before that existed have
+    it in a form that jumps between two signs; for rows that are already steady this changes nothing."""
+    v = state[:, 3:6].astype(np.float64)
+    angle = np.linalg.norm(v, axis=1, keepdims=True)
+    axis = v / np.maximum(angle, 1e-9)
+    q = np.concatenate([np.cos(angle / 2), axis * np.sin(angle / 2)], axis=1)
+    q = np.where(q[:, 1:2] >= 0, q, -q)
+    turn = q[:, 1:] / np.sqrt(np.maximum(1.0 - q[:, :1] ** 2, 1e-12)) * 2 * np.arccos(np.clip(q[:, :1], -1, 1))
+    out = state.astype(np.float32).copy()
+    out[:, 3:6] = turn
+    return out
+
+
 def video_feature(size):
     return {"dtype": "video", "shape": [size, size, 3], "names": ["height", "width", "rgb"],
             "info": {"video.height": size, "video.width": size, "video.codec": "h264", "video.pix_fmt": "yuv420p",
@@ -48,7 +62,7 @@ def main():
             action = d["action"].astype(np.float32).copy()
             action[:, 6] = (action[:, 6] < 0).astype(np.float32)  # ours: -1 open, +1 closed
             pd.DataFrame({
-                "observation.state": list(d["state"].astype(np.float32)), "action": list(action),
+                "observation.state": list(steady_turn(d["state"])), "action": list(action),
                 "timestamp": (np.arange(n) / 20).astype(np.float32), "frame_index": np.arange(n), "episode_index": ep,
                 "index": np.arange(index, index + n), "task_index": task,
             }).to_parquet(out / "data/chunk-000" / ("episode_%06d.parquet" % ep))

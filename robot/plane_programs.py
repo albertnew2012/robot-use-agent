@@ -22,6 +22,9 @@ STAGES = [  # (key, what the policy is told, program)
 ]
 
 
+WHOLE = "assemble the toy airplane"  # the one sentence for all six stages
+
+
 def wrap(angle, period=2 * math.pi):
     return (angle + period / 2) % period - period / 2
 

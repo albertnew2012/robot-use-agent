@@ -5,9 +5,10 @@ done or goes wrong, repair the scene with programs, and hand back. Use only the 
 study is what an agent can do from those, so do not read the server code or its logs.
 
 ## The assembly
-Six steps, in this order. Each has one sentence for `wam_act`, word for word, and a goal that `check_assembly` shows.
+Six steps, in this order. Each has one sentence for `wam_act` and a goal. Give the policy the sentence exactly as it
+stands in the middle column, with nothing added: it knows no other words.
 
-| Step | Sentence for the policy | Done when `check_assembly` says |
+| Step | Sentence for `wam_act` | Goal: `assembly` then says |
 |---|---|---|
 | 1 | put the airplane body on the wheel base | body: "in the tray of the wheel base" |
 | 2 | put a screw in the tail hole | a screw: "in the tail hole, not tightened" |
@@ -21,13 +22,14 @@ a tightened screw cannot be taken out again. The top wing goes on with its hole 
 its white knob belongs toward the tail.
 
 ## Loop, for every step
-1. **Observe**: `check_assembly`. A step whose goal already holds is skipped.
+1. **Observe**: `check_assembly` once at the start. A step whose goal already holds is skipped.
 2. **Act**: `wam_act` with the sentence of the step.
-3. **Watch**: `watch` in spells of about 5 seconds. Look at the pictures and at `assembly` every time.
+3. **Watch**: `watch` in spells of about 8 seconds. Look at the pictures and at `assembly` in every answer.
 4. **Stop**: as soon as the goal of the step holds, `stop_wam`. The policy does not stop by itself, and left
    running it may undo its own work. Also `stop_wam` at once when something goes wrong: an alert (DROPPED, MISSED,
    stalled), the wrong part in the gripper, a part knocked over, a step that is no nearer its goal after 40 seconds.
-5. **Verify**: `check_assembly`. Goal reached: next step. Otherwise: the `recover` skill, then this step again.
+5. **Verify**: the answer of `stop_wam` shows `assembly` as it now is. Goal reached: next step, without another
+   check. Otherwise: the `recover` skill, then this step again.
 
 ## Before you say it is done
 `check_assembly` must show all four of `body_in_tray`, `tail_screw_tight`, `wing_on_body`, `wing_screw_tight`, and

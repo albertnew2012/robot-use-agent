@@ -31,6 +31,7 @@ class Robot:
     def __init__(self, make_world, hz, run_dir, oracle=True, record=True, curobo=False, own_thread=True):
         self.make_world, self.hz, self.oracle, self.record = make_world, hz, oracle, record
         self.use_curobo, self.arm_planner = curobo, None
+        self.free_programs = False  # True: assembly steps may be done by program without the policy trying first
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
@@ -39,6 +40,7 @@ class Robot:
         self.arm_planner = None
         self.seen = 0  # how many of them the agent has been told about
         self.success_now = self.success_ever = False
+        self.progress, self.credit, self.tries = {}, {}, {}  # stages of an assembly: which hold, who reached them, policy starts
         self.steps = 0
         self.run_dir = run_dir
         self.ready = threading.Event()
@@ -141,6 +143,8 @@ class Robot:
         self.success_now = success
         self.success_ever = self.success_ever or success
         job["history"].append(obs["eef_position"] + [obs["gripper_width"]])
+        if hasattr(self.world, "progress") and self.steps % 4 == 0:
+            self._stages(job)
         if job["kind"] != "policy":
             return
         h = job["history"]
@@ -158,6 +162,21 @@ class Robot:
                 self._event("DROPPED: the gripper was holding something and is now closed on nothing")
             else:
                 self._event("MISSED: the gripper closed on nothing")
+
+    def _stages(self, job):
+        """An assembly in stages: note who brought each stage to its goal, and wake the agent when the stage that
+        the policy is working on is reached. This reads the simulator's own state."""
+        now = self.world.progress()
+        who = "policy" if job["kind"] == "policy" else "program"
+        for key, holds in now.items():
+            if holds and not self.progress.get(key):
+                self.credit[key] = who
+                self._log({"stage_done": key, "by": who})
+                if job["kind"] == "policy" and job.get("stage") == key:
+                    self._event("the goal of this step holds now: stop the policy and check")
+            elif self.progress.get(key) and not holds:
+                self._log({"stage_undone": key, "during": who})
+        self.progress = now
 
     def _event(self, text):
         with self.changed:
@@ -255,13 +274,20 @@ class Robot:
         return self._on_sim(read)
 
     def wam_act(self, prompt, max_seconds=30.0):
+        known = getattr(self.world, "sentences", None)
+        if known and str(prompt).strip().lower().rstrip(".") not in known:
+            return {"error": "the policy does not know this sentence; it was trained on these, word for word", "sentences": known}
+
         def start():
             if self.policy is None:
                 self.policy = self.world.make_policy()
             self.policy.reset()
             self.policy_tried = True
             self.seen = len(self.events)  # alerts about an earlier motion are not news about this one
-            return self._start("policy", min(float(max_seconds), 90.0), prompt=str(prompt))
+            stage = getattr(self.world, "stage_of", lambda p: None)(str(prompt))
+            if stage:
+                self.tries[stage] = self.tries.get(stage, 0) + 1
+            return self._start("policy", min(float(max_seconds), 90.0), prompt=str(prompt), stage=stage)
 
         return {"started": self._on_sim(start), "note": "running in the background; use watch"}
 
@@ -463,6 +489,8 @@ class Robot:
 
         mover = pp.ServerMover(self)
         if name in pp.PROGRAMS:
+            if self.tries.get(name, 0) < 2 and not self.free_programs:
+                return {"error": "the policy has tried this step %d time(s); a program does a step only after two tries" % self.tries.get(name, 0)}
             note = pp.PROGRAMS[name](mover)
         elif name in pp.REPAIRS:
             note = pp.REPAIRS[name](mover, thing)
@@ -474,6 +502,26 @@ class Robot:
         if not closed and hasattr(self.world, "detach"):
             self._on_sim(self.world.detach)
         return self._primitive("gripper", 1.0, grip=1.0 if closed else -1.0)
+
+    def reset(self, seed, run=None):  # for you, not the agent: a new episode in the same simulator
+        """Start over with another layout, and forget everything about the episode before."""
+        if not hasattr(self.world, "reset"):
+            return {"error": "this world cannot be reset; start the server again"}
+
+        def fresh():
+            self._finish("reset")
+            self.world.reset(int(seed))
+            if self.policy is not None:
+                self.policy.reset()
+            self.job, self.events, self.seen, self.policy_tried = None, [], 0, False
+            self.success_now = self.success_ever = False
+            self.progress, self.credit, self.tries, self.steps, self.grip = {}, {}, {}, 0, -1.0
+            if run:
+                self.run_dir = pathlib.Path("runs") / run
+                self.run_dir.mkdir(parents=True, exist_ok=True)
+            return {"seed": int(seed), "log": str(self.run_dir)}
+
+        return self._on_sim(fresh)
 
     def disturb(self, name):  # for you, not the agent: nudge an object mid-run
         return {"moved": self._on_sim(lambda: self.world.disturb(name))}
@@ -501,7 +549,8 @@ def serve(robot, port):
                 return self._send(404, {})
             rest = getattr(robot.world, "at_rest", robot.world.success)
             self._send(200, {"success_now": robot.success_now, "success_ever": robot.success_ever,
-                             "success_at_rest": bool(robot._on_sim(rest)),
+                             "success_at_rest": bool(robot._on_sim(rest)), "stages": robot.progress,
+                             "stage_by": robot.credit, "policy_starts": robot.tries,
                              "sim_seconds": round(robot.steps / robot.hz, 1), "log": str(robot.run_dir)})
 
         def do_POST(self):
@@ -511,11 +560,11 @@ def serve(robot, port):
             try:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 method, args = body["method"], body.get("args", {})
-                if method not in AGENT_METHODS | {"disturb"}:
+                if method not in AGENT_METHODS | {"disturb", "reset"}:
                     return self._send(404, {"error": "unknown method"})
                 if method not in ("images", "status", "watch", "scene", "marked", "close_ups"):
                     robot._log({"call": method, "args": args})
-                if method in PROGRAMS and not robot.policy_tried:
+                if method in PROGRAMS and not robot.policy_tried and not robot.free_programs:
                     return self._send(200, {"error": "the policy has not tried yet; start it with wam_act first"})
                 self._send(200, getattr(robot, method)(**args))
             except Exception as e:
@@ -539,7 +588,7 @@ def main():
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--policy-port", type=int, default=8000)
     ap.add_argument("--cameras", action="store_true", help="libero only: find objects with SAM 3 and depth cameras")
-    ap.add_argument("--policy", choices=["pi05", "groot"], default="pi05", help="libero only: which policy answers")
+    ap.add_argument("--policy", default="pi05", help="libero: pi05 or groot. plane: groot, scripted or scripted:0.3 (with slips)")
     ap.add_argument("--curobo", action="store_true", help="libero only: plan long moves with cuRobo (robot/curobo_server.py)")
     ap.add_argument("--no-oracle", action="store_true", help="hide ground-truth object positions")
     ap.add_argument("--resets", type=int, default=1, help="libero only: resets before the episode, to replay an eval")
@@ -548,6 +597,7 @@ def main():
     ap.add_argument("--task", default=None, help="libero only: word the task differently")
     ap.add_argument("--gpu", type=int, default=0, help="plane only: the card Isaac Sim draws on")
     ap.add_argument("--no-agent-cameras", action="store_true", help="plane only: only the two cameras of the policy")
+    ap.add_argument("--free-programs", action="store_true", help="for tests: programs may run before the policy has tried")
     args = ap.parse_args()
     if args.case:
         cases = json.loads(pathlib.Path(args.cases or pathlib.Path(__file__).parent / "cases.json").read_text())
@@ -562,7 +612,8 @@ def main():
         from plane_world import PlaneWorld as World
 
         def make():
-            return World(seed=args.seed, port=args.policy_port, gpu=args.gpu, agent_cameras=not args.no_agent_cameras)
+            return World(seed=args.seed, port=args.policy_port, gpu=args.gpu, agent_cameras=not args.no_agent_cameras,
+                         policy="groot" if args.policy == "pi05" else args.policy)
     elif args.world == "mock":
         from mock_world import MockWorld as World
 
@@ -582,6 +633,7 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=True)
     main_thread = args.world == "plane"
     robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle, curobo=args.curobo, own_thread=not main_thread)
+    robot.free_programs = args.free_programs
     if main_thread:
         def announce():
             robot.ready.wait()

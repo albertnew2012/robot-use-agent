@@ -60,5 +60,72 @@ class GrootPlanePolicy:
         return self.plan.popleft()
 
 
+class ScriptedPolicy:
+    """A stand-in for the learned policy, for testing the agent loop: the stage's own program, one action per step.
+    With slip > 0 it lets go of what it carries now and then, as a policy that drops things would."""
+
+    def __init__(self, world, slip=0.0, seed=0):
+        import queue
+
+        self.world, self.slip, self.rng = world, slip, np.random.default_rng(seed)
+        self.queue, self.run = queue, None
+        self.reset()
+
+    def reset(self):
+        if self.run is not None:
+            self.run["alive"] = False
+            self.run["go"].put(False)
+        self.prompt, self.run = None, None
+
+    def _start(self, prompt):
+        import threading
+
+        import plane_programs as pp
+
+        self.reset()
+        self.prompt = prompt
+        stage = self.world.stage_of(prompt)
+        run = self.run = dict(alive=True, go=self.queue.Queue(), out=self.queue.Queue(), n=0,
+                              drop=int(self.rng.integers(150, 320)) if self.rng.random() < self.slip else -1)
+        policy = self
+
+        class Handed:  # the world, except that a step is handed to whoever asks the policy for an action
+            def __getattr__(self, name):
+                return getattr(policy.world, name)
+
+            def step(self, action):
+                run["n"] += 1
+                if 0 <= run["n"] - run["drop"] < 6:
+                    action = np.array(action, dtype=float)
+                    action[6] = -1.0  # the slip: the gripper opens for a moment
+                run["out"].put(np.asarray(action, dtype=float))
+                if not run["go"].get() or not run["alive"]:
+                    raise SystemExit
+
+        def work():
+            if not run["go"].get():
+                return
+            try:
+                if stage:
+                    pp.PROGRAMS[stage](pp.DirectMover(Handed()))
+            except SystemExit:
+                return
+            while run["alive"]:  # done, or an unknown sentence: stay still
+                run["out"].put(None)
+                if not run["go"].get():
+                    return
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def action(self, prompt):
+        if self.run is None or prompt != self.prompt:
+            self._start(prompt)
+        self.run["go"].put(True)
+        action = self.run["out"].get(timeout=30)
+        return action if action is not None else np.array([0, 0, 0, 0, 0, 0, self.world.grip], dtype=float)
+
+
 def make(world):
+    if world.policy_kind.startswith("scripted"):  # "scripted" or "scripted:0.3" (chance of a slip per stage)
+        return ScriptedPolicy(world, float(world.policy_kind.partition(":")[2] or 0.0), seed=world.seed or 0)
     return GrootPlanePolicy(world, world.host, world.port)

@@ -29,15 +29,16 @@ def call(method: str, **args) -> dict:
         raise ToolError(f"robot server not reachable at {ROBOT}: {e.reason}") from e
 
 
-def pictures() -> list:
+def pictures(cameras=("agentview", "wrist")) -> list:
     out = []
     for name, data in call("images").items():
-        out += [f"camera: {name}", Image(data=base64.b64decode(data), format="png")]
+        if name in cameras:
+            out += [f"camera: {name}", Image(data=base64.b64decode(data), format="png")]
     return out
 
 
-def with_pictures(report: dict) -> list:
-    return [json.dumps(report)] + pictures()
+def with_pictures(report: dict, cameras=("agentview", "wrist")) -> list:
+    return [json.dumps(report)] + pictures(cameras)
 
 
 def assembly() -> dict:
@@ -57,26 +58,27 @@ def get_task() -> dict:
 @mcp.tool()
 def get_image() -> list:
     """Current camera images: from the front, from the wrist and from above."""
-    return pictures()
+    return pictures(("agentview", "wrist", "birdview"))
 
 
 @mcp.tool()
 def check_assembly() -> list:
-    """Where every part is and how far the assembly has come, with camera images. Use it after every step."""
-    return with_pictures(call("scene"))
+    """Where every part is, with positions, and how far the assembly has come, with camera images from the front
+    and from above. watch and stop_wam already tell the same in short; use this when you need to look closely."""
+    return with_pictures(call("scene"), ("agentview", "birdview"))
 
 
 @mcp.tool()
 def wam_act(prompt: str, max_seconds: float = 40) -> dict:
-    """Start the learned policy on one instruction from get_task, word for word. Returns at once; the robot keeps
-    moving. Follow with watch. Calling it again replaces the instruction."""
+    """Start the learned policy on the sentence of one step, word for word as in your guide: it knows no other
+    sentences. Returns at once; the robot keeps moving. Follow with watch. Calling it again replaces the sentence."""
     return call("wam_act", prompt=prompt, max_seconds=max_seconds)
 
 
 @mcp.tool()
-def watch(seconds: float = 5) -> list:
-    """Let the robot run for up to this long, returning early on an event (DROPPED, MISSED, stalled, step done,
-    motion ended). Gives new events, robot state, the assembly and fresh camera images.
+def watch(seconds: float = 8) -> list:
+    """Let the robot run for up to this long (20 at most), returning early on an event (DROPPED, MISSED, stalled,
+    the goal of the step holds, motion ended). Gives new events, robot state, the assembly and fresh camera images.
     The policy keeps moving after watch returns, also while you think, until you call stop_wam."""
     return with_pictures(dict(call("watch", seconds=seconds), assembly=assembly()))
 

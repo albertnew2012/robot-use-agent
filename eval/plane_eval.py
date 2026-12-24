@@ -1,0 +1,113 @@
+"""The toy airplane without an agent: what the policy does when nobody watches it.
+
+    python3 eval/plane_eval.py --mode steps --seeds 5000:5020            # needs ./run_plane.sh running
+
+Modes
+  whole     one sentence for the whole assembly ("assemble the toy airplane"), started again until the airplane
+            is assembled or the time is up. Nobody tells the policy which step comes next.
+  steps     the six sentences in order. The simulator's own state says when a step's goal holds, and then the
+            next sentence is given; a step gets --seconds at most. No repairs; --retries N gives a failed step
+            N more tries from wherever the last one left things.
+  programs  the scripted programs instead of the policy: a check of the simulator, not a result.
+
+Results: one line per layout in runs/plane-MODE.jsonl, and a table at the end.
+"""
+import argparse
+import json
+import pathlib
+import time
+import urllib.request
+
+STAGES = [
+    ("body", "put the airplane body on the wheel base"),
+    ("tail_screw", "put a screw in the tail hole"),
+    ("tail_tight", "tighten the tail screw with the drill"),
+    ("wing", "put the top wing on the airplane body"),
+    ("wing_screw", "put a screw in the wing hole"),
+    ("wing_tight", "tighten the wing screw with the drill"),
+]
+WHOLE = "assemble the toy airplane"
+
+
+class Robot:
+    def __init__(self, url):
+        self.url = url
+
+    def call(self, method, **args):
+        request = urllib.request.Request(self.url, json.dumps({"method": method, "args": args}).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=300) as r:
+            return json.load(r)
+
+    def score(self):
+        with urllib.request.urlopen(self.url + "/eval", timeout=60) as r:
+            return json.load(r)
+
+    def run_policy(self, prompt, seconds, done):
+        """Let the policy work on one sentence until done() is true, it has ended, or the time is up."""
+        self.call("wam_act", prompt=prompt, max_seconds=seconds)
+        while True:
+            report = self.call("watch", seconds=2)
+            if done():
+                time.sleep(0.5)  # as an attentive supervisor would: stop shortly after the goal holds
+                break
+            if report["motion"]["state"] != "running":
+                break
+        self.call("stop_wam")
+        return done()
+
+
+def one(robot, mode, seed, seconds, retries, tag):
+    robot.call("reset", seed=seed, run="%s-%d" % (tag, seed))
+    reached = []
+    if mode == "whole":
+        start = robot.score()["sim_seconds"]
+        while robot.score()["sim_seconds"] - start < 6 * seconds and not robot.score()["success_now"]:
+            robot.run_policy(WHOLE, 90, lambda: robot.score()["success_now"])
+        reached = [k for k, _ in STAGES if robot.score()["stages"].get(k)]
+    else:
+        for key, prompt in STAGES:
+            ok = False
+            for _ in range(1 + retries):
+                if mode == "programs":
+                    robot.call("plane_program", name=key)
+                    ok = bool(robot.score()["stages"].get(key))
+                else:
+                    ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
+                if ok:
+                    break
+            if not ok:
+                break
+            reached.append(key)
+    score = robot.score()
+    return dict(seed=seed, mode=mode, success=bool(score["success_now"]), reached=reached, steps_done=len(reached),
+                sim_seconds=score["sim_seconds"], policy_starts=score.get("policy_starts"), log=score["log"])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["whole", "steps", "programs"], default="steps")
+    ap.add_argument("--seeds", default="5000:5010", help="first:last, the last not included")
+    ap.add_argument("--seconds", type=float, default=60, help="most seconds of policy for one step")
+    ap.add_argument("--retries", type=int, default=0)
+    ap.add_argument("--url", default="http://127.0.0.1:8900")
+    ap.add_argument("--tag", default=None)
+    args = ap.parse_args()
+    tag = args.tag or "plane-%s%s" % (args.mode, "-retry%d" % args.retries if args.retries else "")
+    first, last = (int(v) for v in args.seeds.split(":"))
+    robot, rows = Robot(args.url), []
+    out = pathlib.Path("runs") / (tag + ".jsonl")
+    out.parent.mkdir(exist_ok=True)
+    for seed in range(first, last):
+        row = one(robot, args.mode, seed, args.seconds, args.retries, tag)
+        rows.append(row)
+        with open(out, "a") as f:
+            f.write(json.dumps(row) + "\n")
+        print("layout %d: %s, %d of 6 steps, %.0f s" % (seed, "ASSEMBLED" if row["success"] else "not assembled", row["steps_done"], row["sim_seconds"]), flush=True)
+    n = len(rows)
+    print("\n%s: %d of %d layouts assembled; steps reached on average %.1f of 6" % (tag, sum(r["success"] for r in rows), n, sum(r["steps_done"] for r in rows) / max(n, 1)))
+    for i, (key, _) in enumerate(STAGES):
+        print("  step %d %-10s reached in %d of %d" % (i + 1, key, sum(r["steps_done"] > i for r in rows), n))
+
+
+if __name__ == "__main__":
+    main()

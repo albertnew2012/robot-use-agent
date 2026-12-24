@@ -100,7 +100,7 @@ def main():
         d.line([x, y, W - 18, y], fill=(70, 74, 80))
         y += 8
         for name, text in state["calls"][-4:]:
-            d.text((x, y), ("> " + text)[:64], font=small, fill=COLORS.get(name, BLUE))
+            d.text((x, y), ("> " + text)[:64], font=small, fill=COLORS.get(name, AMBER if name.startswith("cap_") else BLUE))
             y += 20
         if state["alert"]:
             d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(110, 60, 20))
@@ -149,7 +149,8 @@ def main():
                 raw = base64.b64decode(pics[-1]["source"]["data"])
                 caption = " ".join(p["text"] for p in data[:data.index(pics[-1])] if p["type"] == "text")[-120:]
                 shown = (("Close-ups of what", "was found") if "close-ups" in caption else
-                         ("From above, with", "the names") if "from above" in caption else ("Wrist camera",))
+                         ("From above, with", "the names") if "from above" in caption else
+                         ("From above",) if caption.rstrip().endswith("birdview") else ("Wrist camera",))
                 state.update(wrist=Image.open(io.BytesIO(raw)).convert("RGB"), shown=shown)
                 show(1.0)
             if state["calls"] and state["calls"][-1][0] in ("stop_wam", "set_gripper", "move_to_pose"):

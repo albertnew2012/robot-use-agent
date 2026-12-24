@@ -4,7 +4,8 @@ Claude Code sends the same earlier message once as a list of parts and once as p
 token budget. A local model then finds a difference near the start and reads the whole conversation again at every
 step: 20 to 30 seconds for each call late in a run.
 It also ends endless thinking: after THINK characters without an answer the model is asked again, with the end of its
-own thoughts and thinking switched off, to say what it does next. And it wakes Ollama up when that no longer answers.
+own thoughts and thinking switched off, to say what it does next. It wakes Ollama up when that no longer answers.
+And it leaves out all but the newest camera pictures, so that a long run does not outgrow the model.
 Standard library only.
 
     python3 agent_proxy.py            # listens on 11500, passes on to Ollama on 11434
@@ -20,6 +21,7 @@ import urllib.request
 OLLAMA = "http://localhost:11434"
 THINK = 9000  # characters, about 40 seconds
 SILENCE = 120  # seconds without a word before the model is loaded anew
+KEEP, STEP = 6, 6  # pictures: the newest 6 to 11 stay in the conversation
 
 
 def plain(content):
@@ -35,9 +37,26 @@ def plain(content):
     return parts
 
 
+def forget_pictures(messages):
+    """Leave out all but the newest pictures. A long run collects more pictures than the model can hold; Ollama
+    then drops the start of the conversation, the task with it, and answers with an error. Pictures go in groups
+    of STEP, so that the conversation before them stays the same from one request to the next and can be reused."""
+    spots = []
+    for m in messages:
+        if isinstance(m["content"], list):
+            for i, p in enumerate(m["content"]):
+                if p.get("type") == "image":
+                    spots.append((m["content"], i))
+                elif p.get("type") == "tool_result" and isinstance(p.get("content"), list):
+                    spots += [(p["content"], k) for k, c in enumerate(p["content"]) if c.get("type") == "image"]
+    for holder, i in spots[:max(0, (len(spots) - KEEP) // STEP * STEP)]:
+        holder[i] = {"type": "text", "text": "[an older picture, no longer shown]"}
+
+
 def tidy(body):
     if "messages" in body:
         messages = [dict(m, content=plain(m["content"])) for m in body["messages"]]
+        forget_pictures(messages)
         body["messages"] = [m for m in messages if not (
             m["role"] == "system" and isinstance(m["content"], str) and "<total_tokens>" in m["content"])]
     if isinstance(body.get("system"), list):

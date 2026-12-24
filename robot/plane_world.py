@@ -9,8 +9,12 @@ Two things here are rules of this simulator and not physics:
   - the joints that hold tightened parts together exist from the start and are only switched on.
 """
 import math
+import os
 
-import numpy as np
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # before numpy loads: see torch.set_num_threads below
+    os.environ.setdefault(_v, "1")
+
+import numpy as np  # noqa: E402
 
 import plane_parts as P
 
@@ -57,6 +61,15 @@ def axis_angle(q):
     return np.zeros(3) if n < 1e-9 else q[1:] / n * 2 * math.atan2(n, q[0])
 
 
+def state_turn(q):
+    """The hand's turn as the policy is told it: axis times angle, as in the LIBERO data. A hand that points down
+    is turned by about 180 degrees, and there the shortest-turn form above jumps from one sign to the other with
+    the slightest tilt. Here the angle runs through 180 degrees without a jump."""
+    q = np.asarray(q, dtype=float)
+    q = q if q[1] >= 0 else -q
+    return q[1:] / math.sqrt(max(1.0 - q[0] ** 2, 1e-12)) * 2 * math.acos(float(np.clip(q[0], -1, 1)))
+
+
 def down_quat(yaw):
     """The hand pointing down, turned about the vertical."""
     return quat_mul(yaw_quat(yaw), DOWN)
@@ -84,6 +97,7 @@ class PlaneWorld:
         from isaaclab_assets import FRANKA_PANDA_HIGH_PD_CFG
 
         self.torch = torch
+        torch.set_num_threads(1)  # the tensors here are tiny; more threads only spin and starve other simulators
         self.policy_kind, self.host, self.port = policy, host, port
         self.sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=1.0 / (self.hz * self.substeps), device="cpu",
                                                                        render_interval=self.substeps))
@@ -391,9 +405,18 @@ class PlaneWorld:
                 self.sinking[screw] = 0
 
     def _join(self, name):
-        if name not in self.joined:
-            self.joint_prims[name].GetJointEnabledAttr().Set(True)
-            self.joined.add(name)
+        """Switch a joint on, holding the two parts as they are at this moment: no jump into an ideal position."""
+        if name in self.joined:
+            return
+        from pxr import Gf
+
+        child, parent, _ = JOINTS[name]
+        pos, quat = self._rel(child, parent)
+        j = self.joint_prims[name]
+        j.GetLocalPos0Attr().Set(Gf.Vec3f(*[float(v) for v in pos]))
+        j.GetLocalRot0Attr().Set(Gf.Quatf(float(quat[0]), float(quat[1]), float(quat[2]), float(quat[3])))
+        j.GetJointEnabledAttr().Set(True)
+        self.joined.add(name)
 
     def tight(self, hole):
         return any(("%s_%s" % (s, hole)) in self.joined for s in P.SCREWS)
@@ -434,7 +457,7 @@ class PlaneWorld:
         """What the policy is given besides pictures: hand position, hand turn as axis-angle, two finger positions."""
         pos, quat = self._tcp()
         f = self.robot.data.joint_pos[0, self.fingers].numpy()
-        return np.concatenate([pos, axis_angle(quat), [f[0], -f[1]]]).astype(np.float32)
+        return np.concatenate([pos, state_turn(quat), [f[0], -f[1]]]).astype(np.float32)
 
     def picture(self, name, size=None):
         img = self.cams[name].data.output["rgb"][0].cpu().numpy()[..., :3].astype(np.uint8)
@@ -512,6 +535,24 @@ class PlaneWorld:
 
     def at_rest(self):
         return self.success()
+
+    @property
+    def sentences(self):
+        """What the policy can be told."""
+        import plane_programs as pp
+
+        return [sentence for _, sentence in pp.STAGES] + [pp.WHOLE]
+
+    def progress(self):
+        """Which stages of the assembly hold now."""
+        import plane_programs as pp
+
+        return {key: bool(pp.stage_done(self, key)) for key, _ in pp.STAGES}
+
+    def stage_of(self, prompt):
+        import plane_programs as pp
+
+        return next((key for key, sentence in pp.STAGES if sentence == prompt.strip().lower().rstrip(".")), None)
 
     def disturb(self, name):
         """For tests: knock a part a few centimetres aside."""
