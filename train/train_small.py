@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
-from plane_record import pausing  # noqa: E402
+from plane_record import late_start, pausing  # noqa: E402
 
 
 def cache_episode(job):
@@ -45,7 +45,7 @@ def cache_episode(job):
     os.replace(out + ".tmp.npz", out)
 
 
-def read(folders, cache, pauses):
+def read(folders, cache, pauses, early="fix"):
     """All episodes of the folders: states, actions, the sentence, and the pictures as JPEG bytes."""
     jobs = []
     for folder in folders:
@@ -58,16 +58,21 @@ def read(folders, cache, pauses):
         print("reading %d videos into %s ..." % (2 * len(todo), cache), flush=True)
         with multiprocessing.Pool(10) as pool:
             pool.map(cache_episode, todo, chunksize=4)
-    episodes, dropped = [], 0
+    episodes, dropped, late = [], 0, 0
     for raw, out in jobs:
         d, pics = np.load(raw), np.load(out)
         meta = json.loads(str(d["meta"]))
-        e = dict(state=d["state"].astype(np.float32), action=d["action"].astype(np.float32), task=meta["task"], seed=meta["seed"])
+        e = dict(state=d["state"].astype(np.float32), action=d["action"].astype(np.float32), task=meta["task"], seed=meta["seed"], raw=raw,
+                 key=meta.get("key"))
         n = len(e["action"])
         if len(pics["image_at"]) - 1 != n or len(pics["wrist_at"]) - 1 != n:
             print("skipped (pictures and actions differ in number):", raw)
             continue
         keep = np.ones(n, bool) if pauses else ~pausing(e["state"], e["action"])
+        if early not in raw:  # recorded with the first programs: see late_start()
+            first = late_start(e["state"], e["action"])
+            keep[:first] = False
+            late += first > 0
         for cam in ("image", "wrist"):
             at = pics[cam + "_at"]
             e[cam], e[cam + "_lo"], e[cam + "_hi"] = pics[cam], at[:-1][keep], at[1:][keep]
@@ -75,9 +80,17 @@ def read(folders, cache, pauses):
         e["rest"] = bool(pauses and np.abs(e["action"][-10:, :6]).max() < 1e-6)  # ended with the hand at rest
         dropped += n - int(keep.sum())
         episodes.append(e)
-    if not pauses:
-        print("steps left out because nothing happens in them: %d" % dropped, flush=True)
+    print("steps left out: %d (pauses%s); %d episodes begin later, after a rise that the programs no longer make" % (
+        dropped, " kept" if pauses else "", late), flush=True)
     return episodes
+
+
+def whole_sentence(episodes):
+    """The one sentence that is used for every step: the sentence for the whole assembly."""
+    steps = {}
+    for e in episodes:
+        steps.setdefault(e["task"], set()).add(e["key"])
+    return next((t for t, keys in steps.items() if len(keys) > 1), None)
 
 
 def main():
@@ -92,6 +105,9 @@ def main():
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--shift", type=int, default=6, help="pictures are shifted by up to this many pixels, each camera by itself")
     ap.add_argument("--pauses", action="store_true", help="keep the steps in which nothing happens (they are left out otherwise)")
+    ap.add_argument("--boost", type=float, default=1.0, help="how many times as often steps of the --boost-match folders are drawn")
+    ap.add_argument("--boost-match", default="fix", help="folders whose path contains this are the boosted ones")
+    ap.add_argument("--whole", action="store_true", help="keep the sentence for the whole assembly on the episodes recorded under it")
     ap.add_argument("--init", default=None, help="a saved policy to go on from (with more data, say)")
     ap.add_argument("--save-every", type=int, default=5000)
     args = ap.parse_args()
@@ -101,8 +117,20 @@ def main():
 
     import small_policy
 
-    episodes = read(args.folders, args.cache, args.pauses)
-    tasks = sorted({e["task"] for e in episodes})
+    episodes = read(args.folders, args.cache, args.pauses, args.boost_match)
+    tasks = sorted({e["task"] for e in episodes})  # the list stays as it is, also when a sentence loses its episodes
+    if not args.whole:
+        # One layout in five was recorded under one sentence for the whole assembly. To follow that sentence the
+        # policy has to read from the scene which step is due, and it then does so under the other sentences too:
+        # told to tighten a screw it has been seen to fetch the wing. So those episodes get their step's sentence.
+        whole, named, changed = whole_sentence(episodes), {}, 0
+        for e in episodes:
+            if e["task"] != whole:
+                named.setdefault(e["key"], e["task"])
+        for e in episodes:
+            if e["task"] == whole and e["key"] in named:
+                e["task"], changed = named[e["key"]], changed + 1
+        print("%d episodes recorded under the sentence for the whole assembly now carry their step's sentence" % changed, flush=True)
     held = [e for e in episodes if e["seed"] % 20 == 19]
     train = [e for e in episodes if e["seed"] % 20 != 19]
     print("%d episodes to learn from (%d steps), %d held back; %d sentences" % (
@@ -139,7 +167,12 @@ def main():
         cv2.setNumThreads(0)
 
     data = Steps(train, args.shift)
-    sampler = torch.utils.data.RandomSampler(data, replacement=True, num_samples=args.steps * args.batch)
+    if args.boost != 1.0:
+        weights = np.concatenate([np.full(len(e["action"]), args.boost if args.boost_match in e["raw"] else 1.0) for e in train])
+        print("boosted steps: %d of %d, drawn %.1f times as often" % ((weights != 1.0).sum(), len(weights), args.boost), flush=True)
+        sampler = torch.utils.data.WeightedRandomSampler(torch.as_tensor(weights), num_samples=args.steps * args.batch, replacement=True)
+    else:
+        sampler = torch.utils.data.RandomSampler(data, replacement=True, num_samples=args.steps * args.batch)
     loader = torch.utils.data.DataLoader(data, batch_size=args.batch, sampler=sampler, num_workers=args.workers, pin_memory=True,
                                          drop_last=True, worker_init_fn=start_worker, persistent_workers=True, prefetch_factor=4)
     check = Steps(held, 0) if held else None
@@ -150,7 +183,7 @@ def main():
     if args.init:
         saved = torch.load(args.init, map_location="cpu", weights_only=False)
         assert saved["config"]["tasks"] == tasks, "the sentences differ from those of --init"
-        model.load_state_dict(saved["model"])
+        small_policy.fill(model, saved["model"])
     else:
         states = np.concatenate([e["state"] for e in train])
         model.state_mean.copy_(torch.tensor(states.mean(0)))

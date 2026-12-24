@@ -26,6 +26,20 @@ def pausing(state, action):
     return still & same & ~moving
 
 
+def late_start(state, action):
+    """The step at which an early demonstration should begin to count. In the first recordings a hand that
+    started low rose to the travelling height before anything else, also when it was right above the part it was
+    about to take, where it otherwise comes down. Seen one moment at a time the two cannot be told apart, and a
+    policy trained on both hovers. The programs no longer do that (pick() in plane_programs.py); for recordings
+    made before, the episode is taken to begin where that rise ends. 0 when there is nothing to leave out."""
+    closes = np.flatnonzero((action[1:, 6] > 0) & (action[:-1, 6] < 0)) + 1
+    taken = [c for c in closes if c + 30 < len(action) and state[c + 25, 6] - state[c + 25, 7] > 0.004]  # closed on something
+    high = np.flatnonzero(state[:, 2] >= 0.27)
+    if not taken or not len(high) or state[0, 2] >= 0.27 or high[0] >= taken[0]:
+        return 0
+    return int(high[0]) if np.linalg.norm(state[0, :2] - state[taken[0], :2]) < 0.10 else 0
+
+
 class Recorder:
     def __init__(self, folder, seed=0, push=0.04, size=256):
         self.folder = pathlib.Path(folder)

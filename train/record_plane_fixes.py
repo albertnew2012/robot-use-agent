@@ -7,6 +7,7 @@ policy is given the step's sentence and works, unrecorded, until one of these: t
 moving; its time is up; or, now and then, a moment picked at random. If the goal does not hold, the program
 finish() takes over from exactly where the policy left the hand and the parts, and that is recorded as an episode
 for the same sentence. So the dataset gains the starts the policy really gets into, with the way out of them.
+Screws that the policy has knocked over and a drill that fell are first set right by hand, unrecorded (tidy()).
 
 The log tells how often the policy did a step by itself: a free test of it on layouts it has not seen.
 """
@@ -32,6 +33,7 @@ args = ap.parse_args()
 import numpy as np  # noqa: E402
 from plane_world import PlaneWorld  # noqa: E402  (starts Isaac Sim)
 
+import plane_parts as P  # noqa: E402
 import plane_programs as PP  # noqa: E402
 from plane_record import Recorder  # noqa: E402
 
@@ -65,6 +67,30 @@ def policy_tries(key, prompt, rng):
     return "time"
 
 
+def tidy(m):
+    """What a person at the table would set right by hand before the demonstration goes on: screws that lean or
+    lie go back upright into free holes of the rack, and a drill that fell goes back into its stand. The policy is
+    not meant to learn these repairs (an agent has programs for them), so they are done at once and not recorded."""
+    held, where = world.held(), {n: o["where"] for n, o in world.describe()["objects"].items()}
+    screws = [s for s in P.SCREWS if s != held and not where[s].startswith("in the ") and where[s] != "held by the gripper"]
+    drill = held != "drill" and not PP.upright(world.pose("drill"))
+    if not screws and not drill:
+        return
+    hand, _ = m.hand()
+    if hand[2] < PP.TRAVEL - 0.03:  # out of the way first
+        m.gripper(False, 0.3)
+        m.move([hand[0], hand[1], PP.TRAVEL], seconds=5, passing=True)
+    rack, stand = world.pose("screw_rack"), world.pose("drill_stand")
+    holes = [PP.frame(rack, [x, 0.0, P.RACK_TOP - P.SCREW_SHAFT]) for x in P.RACK_HOLES]
+    for s in screws:
+        taken = [world.pose(o)[0][:2] for o in P.SCREWS if o != s]
+        world.set_pose(s, max(holes, key=lambda h: min(np.linalg.norm(h[:2] - t) for t in taken)), rack[1])
+    if drill:
+        world.set_pose("drill", PP.frame(stand, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT]), stand[1])
+    m.wait(0.5)
+    print("  tidied by hand: %s" % ", ".join(screws + ["drill"] * drill), flush=True)
+
+
 for seed in range(first, last):
     world.reset(seed)
     rng = np.random.default_rng(20000 + seed)
@@ -75,6 +101,7 @@ for seed in range(first, last):
             marks.append("P")  # the policy did it
             continue
         m.grip, m.yaw = world.grip, PP.hand_yaw(m)  # the mover goes on from the hand as the policy left it
+        tidy(m)
         rec.start(prompt, key, seed)
         world.recorder = rec
         try:

@@ -53,6 +53,9 @@ class DirectMover:
     def placed(self, name):
         return self.world.placed(name)
 
+    def hole(self, screw):
+        return self.world.hole_state(screw)[0]
+
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         """passing: a point on the way, where it is enough to come near without settling.
         quat: any orientation of the hand, instead of pointing down with a turn of yaw."""
@@ -109,6 +112,9 @@ class ServerMover:
 
     def placed(self, name):
         return self.robot._on_sim(lambda: self.world.placed(name))
+
+    def hole(self, screw):
+        return self.robot._on_sim(lambda: self.world.hole_state(screw)[0])
 
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         self.yaw = self.yaw if yaw is None else yaw
@@ -179,7 +185,13 @@ def pick(m, name, turn=0.0, to=None):
                 m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
             m.move([at[0], at[1], TRAVEL], yaw, passing=True)
     m.move([at[0], at[1], at[2] + 0.04], yaw, within=0.006)
-    m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
+    stopped = m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
+    if stopped == "blocked" and name in ("top_wing", "drill") and m.hand()[0][2] > at[2] + 0.008:
+        # A finger came down on something that lies beside the part. The wing's knob and the drill are as wide
+        # one way as the other: up again, a quarter turn, and down once more.
+        yaw = easiest((yaw + math.pi / 2, yaw - math.pi / 2), at)
+        m.move([at[0], at[1], at[2] + 0.05], yaw, within=0.006)
+        m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
     m.gripper(True)
     m.move([at[0], at[1], at[2] + 0.06], yaw, seconds=4, speed=0.35, passing=True)
     m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
@@ -536,6 +548,25 @@ REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "p
            "take_off_wing": lambda m, thing="": take_off_wing(m), "tug_wing": lambda m, thing="": tug_wing(m)}
 
 
+def in_the_way(m, key):
+    """Screws that are where this step needs room: one that lies or stands on the airplane without being down in a
+    hole (its foot or its head over the body), and, before the top wing goes on, one in the wing hole. A tightened
+    screw cannot be moved and is not listed."""
+    body, out = m.pose("body"), []
+    for s in P.SCREWS:
+        hole, pose = m.hole(s), m.pose(s)
+        if hole:
+            if key == "wing" and hole == "wing" and not m.tight("wing"):
+                out.append(s)
+            continue
+        for end in (0.0, P.SCREW_HEAD_TOP):
+            rel = rotate(quat_inv(body[1]), frame(pose, [0.0, 0.0, end]) - body[0])
+            if -0.11 < rel[0] < 0.09 and abs(rel[1]) < 0.04 and rel[2] > P.BODY_TOP - 0.02:
+                out.append(s)
+                break
+    return out
+
+
 def finish(m, key):
     """A step from wherever things stand, for taking over from a policy that got stuck. What the hand holds is
     used if it is this step's part and put away if it is not; a step that is half done is taken up where it is."""
@@ -565,12 +596,14 @@ def finish(m, key):
             put_back(m, held)
         else:
             put_down(m)
+    for screw in in_the_way(m, key):  # a screw in the wrong hole, or stuck on the rim of the right one
+        (put_back if upright(m.pose(screw)) else clear)(m, screw)
     part = {"body": "body", "wing": "top_wing"}.get(key)
     if part and not m.placed(part) and (lean(m.pose(part)) > 4 or m.pose(part)[0][2] > 0.012):
         to_table(m, part)  # it sits askew on something: taken from there it would hang askew in the hand
     if key.endswith("tight"):
         if not upright(m.pose("drill")):
-            problem = stand_drill(m)
+            problem = stand_drill(m) and stand_drill(m)  # a second go when the first did not end upright
             if problem:
                 return problem
         if m.tight(hole):

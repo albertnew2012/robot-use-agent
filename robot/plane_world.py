@@ -61,6 +61,10 @@ def axis_angle(q):
     return np.zeros(3) if n < 1e-9 else q[1:] / n * 2 * math.atan2(n, q[0])
 
 
+SCREW_IN = 0.008  # metres from a hole's middle within which a screw that is let go slides in
+SLIDE_IN = (0.020, 12.0)  # metres and degrees from its seat within which a body or wing that is let go slides in
+
+
 def state_turn(q):
     """The hand's turn as the policy is told it: axis times angle, as in the LIBERO data. A hand that points down
     is turned by about 180 degrees, and there the shortest-turn form above jumps from one sign to the other with
@@ -386,7 +390,55 @@ class PlaneWorld:
         off = np.abs(rel - np.array(P.BODY_ON_BASE))
         return bool(off[0] < 0.006 and off[1] < 0.006 and off[2] < 0.004 and abs(yaw_of(q)) < math.radians(6))
 
+    def _slide_in(self):
+        """Chamfers, as a rule. The parts here are boxes with sharp edges: a body that comes down two millimetres
+        off sits on the tray's rim and stays there. A toy's parts have rounded edges and slide into place from a
+        centimetre off. So a body or top wing that lies free within SLIDE_IN of its seat, with the hand out of the
+        way above it, is moved into the seat over a few steps: first sideways and turning, then down."""
+        hand = self._tcp()[0][2]
+        for part, parent, seat, seated, top in (("body", "wheel_base", P.BODY_ON_BASE, self.body_seated, 0.055),
+                                                ("top_wing", "body", P.WING_ON_BODY, self.wing_seated, 0.040)):
+            if seated() or self.grip > 0 or hand < self.pose(part)[0][2] + top:
+                continue
+            rel, q = self._rel(part, parent)
+            off, yaw = rel - np.array(seat), yaw_of(q)
+            lean = math.degrees(math.acos(float(np.clip(rotate(q, [0, 0, 1.0])[2], -1, 1))))
+            if np.abs(off[:2]).max() > SLIDE_IN[0] or not -0.003 < off[2] < 0.014 or abs(yaw) > math.radians(SLIDE_IN[1]) or lean > 15:
+                continue
+            ppos, pquat = self.pose(parent)
+            if np.abs(off[:2]).max() < 0.002 and abs(yaw) < math.radians(1):
+                off, yaw = np.zeros(3), 0.0  # above the seat: down into it
+            else:
+                off, yaw = np.array([0.6 * off[0], 0.6 * off[1], max(off[2], 0.009)]), 0.6 * yaw  # clear of the rim meanwhile
+            self.set_pose(part, ppos + rotate(pquat, np.array(seat) + off), quat_mul(pquat, yaw_quat(yaw)))
+
+    def _screws_in(self):
+        """The same for screws: the holes of a toy are countersunk. A screw that has been let go standing within
+        SCREW_IN of a hole that no other screw is in or at, with the hand out of the way, slides into it."""
+        if self.grip > 0:
+            return
+        hand, (bpos, bquat) = self._tcp()[0][2], self.pose("body")
+        where = {s: rotate(quat_inv(bquat), self.pose(s)[0] - bpos) for s in P.SCREWS}
+        for screw, rel in where.items():
+            squat = self.pose(screw)[1]
+            lean = math.degrees(math.acos(float(np.clip(np.dot(rotate(squat, [0, 0, 1.0]), rotate(bquat, [0, 0, 1.0])), -1, 1))))
+            if self.hole_state(screw)[0] or lean > 25 or hand < self.pose(screw)[0][2] + P.SCREW_HEAD_TOP + 0.01:
+                continue
+            for hole, (x, y) in P.HOLES.items():
+                top = P.BODY_TOP + (P.WING_THICK if hole == "wing" and self.wing_seated() else 0.0)
+                off = rel[:2] - np.array([x, y])
+                others = [o for o, r in where.items() if o != screw and np.linalg.norm(r[:2] - np.array([x, y])) < 0.015 and r[2] > top - 0.09]
+                if others or np.linalg.norm(off) > SCREW_IN or not top - P.SCREW_SHAFT - 0.003 < rel[2] < top + 0.02:
+                    continue
+                if np.linalg.norm(off) < 0.002:  # above the hole: down until the collar sits on the rim
+                    new = np.array([x, y, top - P.SCREW_SHAFT + 0.0005])
+                else:
+                    new = np.array([x + 0.6 * off[0], y + 0.6 * off[1], max(rel[2], top + 0.002)])
+                self.set_pose(screw, bpos + rotate(bquat, new), bquat)
+
     def _rules(self):
+        self._slide_in()
+        self._screws_in()
         dpos, dquat = self.pose("drill")
         upright = np.dot(rotate(dquat, [0, 0, 1.0]), [0, 0, 1.0]) > 0.95
         for screw in P.SCREWS:

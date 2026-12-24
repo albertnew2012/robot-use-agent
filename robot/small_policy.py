@@ -49,6 +49,8 @@ class SmallPolicy(nn.Module):
         self.encoder = nn.TransformerEncoder(nn.TransformerEncoderLayer(**make), enc, norm=nn.LayerNorm(d), enable_nested_tensor=False)
         self.decoder = nn.TransformerDecoder(nn.TransformerDecoderLayer(**make), dec, norm=nn.LayerNorm(d))
         self.query = nn.Parameter(torch.randn(horizon, d) * 0.02)
+        self.task_query = nn.Embedding(len(self.tasks), d)  # the sentence also goes straight to every action's query
+        nn.init.zeros_(self.task_query.weight)
         self.head = nn.Linear(d, action_dim)
         self.register_buffer("pos", position_code(16, 16, d), persistent=False)
         self.register_buffer("pixel_mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1), persistent=False)
@@ -66,12 +68,18 @@ class SmallPolicy(nn.Module):
         tokens.append(self.state((state.float() - self.state_mean) / self.state_std)[:, None])
         tokens.append(self.task(task)[:, None])
         memory = self.encoder(torch.cat(tokens, 1))
-        return self.head(self.decoder(self.query.expand(len(state), -1, -1), memory))
+        return self.head(self.decoder(self.query + self.task_query(task)[:, None], memory))
 
 
 def load(path, device="cpu"):
     """The policy as train/train_small.py saved it, ready to answer."""
     saved = torch.load(path, map_location="cpu", weights_only=False)
     model = SmallPolicy(**saved["config"])
-    model.load_state_dict(saved["model"])
+    fill(model, saved["model"])
     return model.to(device).eval()
+
+
+def fill(model, weights):
+    """Load saved weights. Policies saved before the sentence went to the queries lack that one table: it stays zero."""
+    missing = model.load_state_dict(weights, strict=False)
+    assert set(missing.missing_keys) <= {"task_query.weight"} and not missing.unexpected_keys, missing
