@@ -107,6 +107,17 @@ for seed in range(first, last):
         # from the wheel base. Recorded: the step itself, from wherever the hand then is (do_step).
         held = problem = None
         try:
+            here, _ = m.hand()
+            if not (0.20 < here[0] < 0.66 and abs(here[1]) < 0.36 and here[2] < 0.42):
+                # The policy left the arm stretched out at the table's edge: back to the starting posture, joint
+                # by joint, as the robot server does before a program (straight-line moves go astray from there).
+                goal = np.asarray(world.start_joints, dtype=float)
+                for _ in range(300):
+                    now = np.asarray(world.joints(), dtype=float)
+                    if np.abs(goal - now).max() < 0.02:
+                        break
+                    world.step_joints(now + np.clip(goal - now, -0.05, 0.05))
+                m.yaw = PP.hand_yaw(m)
             tidy(m)
             held, problem = PP.make_ready(m, key)
         except Exception as e:  # noqa: BLE001

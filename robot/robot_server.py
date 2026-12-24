@@ -500,6 +500,11 @@ class Robot:
         """An assembly step of robot/plane_programs.py by its key, or one of the repairs there."""
         import plane_programs as pp
 
+        # A policy that wandered off can leave the arm stretched out at the table's edge, and from there moves in a
+        # straight line go astray (seen: a hand that ended behind the robot). Programs start from a sane posture.
+        here = self.status()["eef_position"]
+        if not (0.20 < here[0] < 0.66 and abs(here[1]) < 0.36 and here[2] < 0.42):
+            self.home()
         mover = pp.ServerMover(self)
         if name in pp.PROGRAMS:
             if self.tries.get(name, 0) < 2 and not self.free_programs:
