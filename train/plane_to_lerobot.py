@@ -7,7 +7,9 @@ per episode, the state as hand position, hand turn (axis-angle) and two finger p
 numbers with the gripper as 1 = open, 0 = closed. Videos are linked, not copied.
 
 With --no-pauses the steps in which nothing happens are left out (see pausing() in robot/plane_record.py), as in
-the "no_noops" LIBERO data, and the videos are written anew without those frames.
+the "no_noops" LIBERO data, together with what train/train_small.py leaves out of the first recordings (a rise
+right above the part, repairs inside takeover episodes), and the videos are written anew without those frames.
+Episodes recorded when tightening and putting the drill back were one step are divided into the two steps.
 """
 import argparse
 import json
@@ -20,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
-from plane_record import late_start, pausing  # noqa: E402
+from plane_record import BACK, after_repairs, drill_way_back, late_start, pausing  # noqa: E402
 
 MODALITY = {
     "state": {k: {"start": i, "end": i + 1} for i, k in enumerate(["x", "y", "z", "roll", "pitch", "yaw"])},
@@ -89,22 +91,29 @@ def main():
     steps = {}
     for m in metas:
         steps.setdefault(m["task"], set()).add(m["key"])
-    whole = next((t for t, keys in steps.items() if len(keys) > 1), None)
+    whole = max(steps, key=lambda t: len(steps[t]))
+    whole = whole if len(steps[whole]) > 2 else None  # ("put the drill back" serves two steps, this one all of them)
     named = {m["key"]: m["task"] for m in metas if m["task"] != whole}
-    for t in sorted(steps):  # the same numbers for the sentences whatever the order of the folders
+    for t in sorted(set(steps) | {BACK}):  # the same numbers for the sentences whatever the order of the folders
         tasks.setdefault(t, len(tasks))
     for raw, meta in zip(raws, metas):
-        if True:
-            d = np.load(raw)
-            if not args.whole and meta["task"] == whole and meta["key"] in named:
-                meta["task"] = named[meta["key"]]
-            task = tasks.setdefault(meta["task"], len(tasks))
-            ep = len(episodes)
-            keep = ~pausing(d["state"], d["action"]) if args.no_pauses else np.ones(len(d["action"]), bool)
-            if args.no_pauses and args.early not in str(raw):  # see late_start() in robot/plane_record.py
-                keep[:late_start(d["state"], d["action"])] = False
-            n, state = int(keep.sum()), steady_turn(d["state"])[keep]
-            action = d["action"].astype(np.float32)[keep]
+        d = np.load(raw)
+        n_all = len(d["action"])
+        if not args.whole and meta["task"] == whole and meta["key"] in named:
+            meta["task"] = named[meta["key"]]
+        keep = ~pausing(d["state"], d["action"]) if args.no_pauses else np.ones(n_all, bool)
+        if args.no_pauses:  # see late_start() and after_repairs() in robot/plane_record.py
+            keep[:(after_repairs if args.early in str(raw) else late_start)(d["state"], d["action"])] = False
+        # Tightening and putting the drill back were one step in the first recordings: such an episode becomes two.
+        cut = drill_way_back(d["state"], d["action"]) if str(meta["key"]).endswith("_tight") else n_all
+        for lo, hi, back in ((0, cut, False), (cut, n_all, True)):
+            part = keep & (np.arange(n_all) >= lo) & (np.arange(n_all) < hi)
+            if part.sum() < 8:
+                continue
+            sentence = BACK if back else meta["task"]
+            task, ep = tasks.setdefault(sentence, len(tasks)), len(episodes)
+            n, state = int(part.sum()), steady_turn(d["state"])[part]
+            action = d["action"].astype(np.float32)[part]
             action[:, 6] = (action[:, 6] < 0).astype(np.float32)  # ours: -1 open, +1 closed
             pd.DataFrame({
                 "observation.state": list(state), "action": list(action),
@@ -116,11 +125,11 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.is_symlink() or target.exists():
                     target.unlink()
-                if args.no_pauses:
-                    cuts.append((str(raw.with_name(raw.stem + "_%s.mp4" % cam)), str(target), keep))
-                else:
+                if part.all():
                     os.symlink(raw.with_name(raw.stem + "_%s.mp4" % cam).resolve(), target)
-            episodes.append({"episode_index": ep, "tasks": [meta["task"]], "length": n})
+                else:
+                    cuts.append((str(raw.with_name(raw.stem + "_%s.mp4" % cam)), str(target), part))
+            episodes.append({"episode_index": ep, "tasks": [sentence], "length": n})
             index += n
     if cuts:
         with multiprocessing.Pool(8) as pool:
