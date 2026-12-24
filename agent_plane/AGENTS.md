@@ -26,9 +26,11 @@ its white knob belongs toward the tail.
 2. **Act**: `wam_act` with the sentence of the step. The policy starts from wherever the hand is: do not move
    the hand first. (After a failure the `recover` skill says where to hand back from.)
 3. **Watch**: `watch` in spells of about 8 seconds. Look at the pictures and at `assembly` in every answer.
-4. **Stop**: as soon as the goal of the step holds, `stop_wam`. The policy does not stop by itself, and left
-   running it may undo its own work. Also `stop_wam` at once when something goes wrong: an alert (DROPPED, MISSED,
-   stalled), the wrong part in the gripper, a part knocked over, a step that is no nearer its goal after 40 seconds.
+4. **Stop**: when the goal of the step holds and the gripper has let go of the part (it is open again),
+   `stop_wam`. Not earlier: stopped with the part still in its fingers, the policy has not finished. It does not
+   stop by itself, and left running it may undo its own work. Also `stop_wam` at once when something goes wrong:
+   an alert (DROPPED, MISSED, stalled), the wrong part in the gripper, a part knocked over, a step that is no
+   nearer its goal after 40 seconds.
 5. **Verify**: the answer of `stop_wam` shows `assembly` as it now is. Goal reached: next step, without another
    check. Otherwise: the `recover` skill, then this step again.
 

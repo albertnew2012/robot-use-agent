@@ -134,6 +134,9 @@ class Robot:
         if self.record and self.steps % 2 == 0:
             for name, frame in world.render().items():
                 Image.fromarray(frame).save(self.run_dir / ("%06d_%s.jpg" % (self.steps, name)))
+        if self.record and self.steps % 5 == 0 and hasattr(world, "trace"):  # for looking at a run afterwards
+            with open(self.run_dir / "trace.jsonl", "a") as f:
+                f.write(json.dumps(dict(step=self.steps, kind=job["kind"], action=[round(float(v), 3) for v in action], **world.trace())) + "\n")
         if job["steps"] >= job["max_steps"]:
             self._finish("finished" if job["kind"] == "gripper" else "timeout")
 
@@ -172,11 +175,19 @@ class Robot:
             if holds and not self.progress.get(key):
                 self.credit[key] = who
                 self._log({"stage_done": key, "by": who})
-                if job["kind"] == "policy" and job.get("stage") == key and self.oracle:  # not when the agent has only pictures
-                    self._event("the goal of this step holds now: stop the policy and check")
+                if job["kind"] == "policy" and job.get("stage") == key:
+                    job["goal_at"] = self.steps
             elif self.progress.get(key) and not holds:
                 self._log({"stage_undone": key, "during": who})
         self.progress = now
+        # The policy is not stopped the moment the goal holds: it still has to let go and back off. Then the agent
+        # is woken (not when it has only pictures to go by).
+        at = job.get("goal_at")
+        if at is not None and not job.get("told") and now.get(job.get("stage")):
+            if (self.world.grip < 0 and self.steps - at >= 12) or self.steps - at >= 80:
+                job["told"] = True
+                if self.oracle:
+                    self._event("the goal of this step holds now and the hand has let go: stop the policy and check")
 
     def _event(self, text):
         with self.changed:

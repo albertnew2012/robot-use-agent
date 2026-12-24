@@ -50,6 +50,9 @@ class DirectMover:
     def tight(self, hole):
         return self.world.tight(hole)
 
+    def placed(self, name):
+        return self.world.placed(name)
+
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         """passing: a point on the way, where it is enough to come near without settling.
         quat: any orientation of the hand, instead of pointing down with a turn of yaw."""
@@ -104,6 +107,9 @@ class ServerMover:
     def tight(self, hole):
         return self.robot._on_sim(lambda: self.world.tight(hole))
 
+    def placed(self, name):
+        return self.robot._on_sim(lambda: self.world.placed(name))
+
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         self.yaw = self.yaw if yaw is None else yaw
         within, turned = (0.02, 0.2) if passing else (within, 0.03)
@@ -121,6 +127,11 @@ class ServerMover:
 
 def upright(pose):
     return rotate(pose[1], [0, 0, 1.0])[2] > 0.9
+
+
+def lean(pose):
+    """How far a part is tipped out of the upright, in degrees."""
+    return math.degrees(math.acos(float(np.clip(rotate(pose[1], [0, 0, 1.0])[2], -1, 1))))
 
 
 def frame(pose, offset):
@@ -156,9 +167,17 @@ def pick(m, name, turn=0.0, to=None):
     yaw = min((yaw, wrap(yaw + math.pi)), key=lambda g: max(abs(wrist(g, at)), abs(wrist(g + turn, at if to is None else to))))
     m.gripper(False, 0.3)
     here, _ = m.hand()
-    if here[2] < TRAVEL - 0.03:
-        m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
-    m.move([at[0], at[1], TRAVEL], yaw, passing=True)
+    off = np.linalg.norm(here[:2] - at[:2])
+    # What the hand does depends only on where it is, not on how it got there, so that a policy that sees one
+    # moment at a time can learn it: right above the part it goes down; near it and higher than its top it goes
+    # sideways; anywhere else it first rises to the travelling height.
+    if off > 0.025:
+        if off <= 0.10 and here[2] >= at[2] + (0.09 if name == "drill" else 0.05):
+            m.move([at[0], at[1], here[2]], yaw, passing=True)
+        else:
+            if here[2] < TRAVEL - 0.03:
+                m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+            m.move([at[0], at[1], TRAVEL], yaw, passing=True)
     m.move([at[0], at[1], at[2] + 0.04], yaw, within=0.006)
     m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
     m.gripper(True)
@@ -187,8 +206,16 @@ def carry_to(m, hold, position, yaw, above=0.02, last_speed=0.25, push=0.002):
     offset, turn = hold
     g = wrap(yaw - turn)
     tip = np.asarray(position, dtype=float) - rotate(yaw_quat(g), offset)
-    m.move([tip[0], tip[1], TRAVEL], g, passing=True)
-    m.move([tip[0], tip[1], tip[2] + above + 0.03], g, passing=True)
+    here, _ = m.hand()
+    off, turned = np.linalg.norm(here[:2] - tip[:2]), abs(wrap(hand_yaw(m) - g)) < 0.3
+    # As in pick(): from right above the place straight down, from near and higher sideways, from anywhere else
+    # over the top. (After pick() the hand is far and high, and this is the whole way as it always was.)
+    if not (off <= 0.02 and turned and here[2] >= tip[2] + above - 0.005):
+        if not (off <= 0.10 and turned and here[2] >= tip[2] + above + 0.02):
+            if here[2] < TRAVEL - 0.03:
+                m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+            m.move([tip[0], tip[1], TRAVEL], g, passing=True)
+        m.move([tip[0], tip[1], tip[2] + above + 0.03], g, passing=True)
     m.move([tip[0], tip[1], tip[2] + above], g, within=0.002, speed=0.5)
     return m.move([tip[0], tip[1], tip[2] - push], g, seconds=4, within=0.0015, speed=last_speed), tip, g
 
@@ -462,6 +489,17 @@ def take_off_wing(m):
     let_go(m)
 
 
+def to_table(m, name):
+    """The body or the top wing from wherever it sits askew (on the airplane, on another part) to a free spot of
+    the table, where it lies flat and can be taken properly."""
+    if name == "top_wing":
+        return take_off_wing(m)
+    spot = free_spot(m, ((0.50, 0.60), (-0.32, 0.32)))
+    hold = pick(m, name)
+    carry_to(m, hold, [spot[0], spot[1], 0.0], hold[1] + hand_yaw(m), above=0.03)
+    let_go(m)
+
+
 def tug_wing(m):
     """Pull the top wing up two centimetres and see whether the airplane comes along."""
     point, angle = P.GRASP["top_wing"]
@@ -504,11 +542,12 @@ def finish(m, key):
     hole = key.split("_")[0]
     want = {"body": ("body",), "wing": ("top_wing",)}.get(key) or (("drill",) if key.endswith("tight") else P.SCREWS)
     held = m.held()
-    if held in want:
-        hand, _ = m.hand()
-        if hand[2] < TRAVEL - 0.03:
-            m.move([hand[0], hand[1], TRAVEL], seconds=6, within=0.01)
-        held = m.held()  # it may have slipped out on the way up
+    if held and m.placed(held):  # stopped just before letting go of a part that is already where it belongs
+        let_go(m, 0.08)
+        held = None
+    if held in ("body", "top_wing") and lean(m.pose(held)) > 5:  # it hangs askew in the hand: it would not go on
+        put_down(m)
+        held = None
     if held in want and (held in ("body", "top_wing") or upright(m.pose(held))):
         hold = in_hand(m, held)
         if held in ("body", "top_wing"):  # these go on in one way only: can the wrist turn that far over there?
@@ -526,6 +565,9 @@ def finish(m, key):
             put_back(m, held)
         else:
             put_down(m)
+    part = {"body": "body", "wing": "top_wing"}.get(key)
+    if part and not m.placed(part) and (lean(m.pose(part)) > 4 or m.pose(part)[0][2] > 0.012):
+        to_table(m, part)  # it sits askew on something: taken from there it would hang askew in the hand
     if key.endswith("tight"):
         if not upright(m.pose("drill")):
             problem = stand_drill(m)

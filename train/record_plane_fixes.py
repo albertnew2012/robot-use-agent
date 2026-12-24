@@ -52,8 +52,10 @@ def policy_tries(key, prompt, rng):
         world.step(np.asarray(policy.action(prompt), dtype=float))
         if n % 10 == 9:
             if PP.stage_done(world, key):
-                for _ in range(10):  # half a second more, as when a supervisor stops it
+                for i in range(100):  # until it has let go and backed off, as when a supervisor stops it
                     world.step(np.asarray(policy.action(prompt), dtype=float))
+                    if i >= 20 and world.held() is None and world.grip < 0:
+                        break
                 return "done"
             trail.append(np.append(world._tcp()[0], world.observe()["gripper_width"]))
             if len(trail) > 8 and np.abs(trail[-1] - trail[-9]).max() < 0.004:  # nothing has moved for four seconds

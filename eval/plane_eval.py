@@ -49,8 +49,12 @@ class Robot:
         self.call("wam_act", prompt=prompt, max_seconds=seconds)
         while True:
             report = self.call("watch", seconds=2)
-            if done():
-                time.sleep(0.5)  # as an attentive supervisor would: stop shortly after the goal holds
+            if done():  # as an attentive supervisor would: let it let go and back off, then stop it
+                for _ in range(8):
+                    if not any(o["where"] == "held by the gripper" for o in self.call("scene")["objects"].values()):
+                        break
+                    time.sleep(0.5)
+                time.sleep(1.0)
                 break
             if report["motion"]["state"] != "running":
                 break
@@ -66,8 +70,9 @@ def one(robot, mode, seed, seconds, retries, tag):
             ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
             by_policy.append(bool(ok))
             if not ok:  # the program does it, from wherever the policy left things
-                robot.call("plane_program", name=key)
+                answer = robot.call("plane_program", name=key)
                 if not robot.score()["stages"].get(key):
+                    print("  layout %d, %s: the program did not get there either: %s" % (seed, key, answer.get("note") or answer.get("error")), flush=True)
                     break
             reached.append(key)
     elif mode == "whole":

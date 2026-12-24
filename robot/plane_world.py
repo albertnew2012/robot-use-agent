@@ -505,6 +505,28 @@ class PlaneWorld:
         d = np.linalg.norm(self.position(best) + rotate(self.pose(best)[1], P.GRASP[best][0]) - tcp)
         return best if d < 0.05 else None
 
+    def trace(self):
+        """The simulator's own numbers for one moment, for looking at a run afterwards: hand, fingers, every part."""
+        pos, quat = self._tcp()
+        r = lambda v: [round(float(x), 4) for x in v]  # noqa: E731
+        return dict(hand=r(pos), yaw=round(float(yaw_of(quat_mul(quat, quat_inv(DOWN)))), 3), width=round(float(self.observe()["gripper_width"]), 4),
+                    held=self.held(), parts={n: r(self.pose(n)[0]) + [round(float(yaw_of(self.pose(n)[1])), 3)] for n in self.parts})
+
+    def drill_home(self):
+        stand = self._rel("drill", "drill_stand")[0]
+        lean = math.degrees(math.acos(np.clip(rotate(self.pose("drill")[1], [0, 0, 1.0])[2], -1, 1)))
+        return bool(np.linalg.norm(stand[:2]) < 0.012 and abs(stand[2] - (P.STAND_TOP - P.DRILL_BIT)) < 0.006 and lean < 10)
+
+    def placed(self, name):
+        """Whether a part is where the assembly wants it, so that a hand that still holds it only has to let go."""
+        if name == "body":
+            return self.body_seated()
+        if name == "top_wing":
+            return self.wing_seated()
+        if name in P.SCREWS:
+            return self.hole_state(name)[0] is not None
+        return name == "drill" and self.drill_home()
+
     def describe(self):
         """The assembly as the simulator knows it. A stand-in for looking closely."""
         held, out = self.held(), {}
@@ -534,8 +556,7 @@ class PlaneWorld:
                 elif lean > 45:
                     where = "lying on the table"
             elif name == "drill":
-                stand = self._rel("drill", "drill_stand")[0]
-                if np.linalg.norm(stand[:2]) < 0.012 and abs(stand[2] - (P.STAND_TOP - P.DRILL_BIT)) < 0.006 and lean < 10:
+                if self.drill_home():
                     where = "in the drill stand"
                 elif lean > 45:
                     where = "lying on the table"
