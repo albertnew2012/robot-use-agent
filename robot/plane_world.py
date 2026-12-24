@@ -587,6 +587,31 @@ class PlaneWorld:
         return dict(hand=r(pos), yaw=round(float(yaw_of(quat_mul(quat, quat_inv(DOWN)))), 3), width=round(float(self.observe()["gripper_width"]), 4),
                     held=self.held(), parts={n: r(self.pose(n)[0]) + [round(float(yaw_of(self.pose(n)[1])), 3)] for n in self.parts})
 
+    def near_seat(self, name):
+        """Whether a part rests so near its place that it slides in by itself once it is let go (the rules above):
+        a body or wing on the rim of its seat, a screw on the rim of a free hole, the drill at its stand."""
+        if name in ("body", "top_wing"):
+            parent, seat = ("wheel_base", P.BODY_ON_BASE) if name == "body" else ("body", P.WING_ON_BODY)
+            rel, q = self._rel(name, parent)
+            off = rel - np.array(seat)
+            lean = math.degrees(math.acos(float(np.clip(rotate(q, [0, 0, 1.0])[2], -1, 1))))
+            return bool(np.abs(off[:2]).max() < SLIDE_IN[0] and -0.003 < off[2] < 0.014 and abs(yaw_of(q)) < math.radians(SLIDE_IN[1]) and lean < 15)
+        if name == "drill":
+            rel, q = self._rel("drill", "drill_stand")
+            seat = P.STAND_TOP - P.DRILL_BIT
+            lean = math.degrees(math.acos(float(np.clip(rotate(q, [0, 0, 1.0])[2], -1, 1))))
+            return bool(np.linalg.norm(rel[:2]) < DRILL_IN and seat - 0.003 < rel[2] < seat + 0.08 and lean < 25)
+        if name in P.SCREWS:
+            bpos, bquat = self.pose("body")
+            rel = rotate(quat_inv(bquat), self.pose(name)[0] - bpos)
+            lean = math.degrees(math.acos(float(np.clip(np.dot(rotate(self.pose(name)[1], [0, 0, 1.0]), rotate(bquat, [0, 0, 1.0])), -1, 1))))
+            for hole, (x, y) in P.HOLES.items():
+                top = P.BODY_TOP + (P.WING_THICK if hole == "wing" and self.wing_seated() else 0.0)
+                free = not any(o != name and self.hole_state(o)[0] == hole for o in P.SCREWS)
+                if free and lean < 25 and math.hypot(rel[0] - x, rel[1] - y) < SCREW_IN and top - P.SCREW_SHAFT - 0.003 < rel[2] < top + 0.02:
+                    return hole
+        return False
+
     def untidy(self):
         """What tidy() would set right: screws that lean or lie somewhere, and the drill if it has fallen."""
         held, where = self.held(), {n: o["where"] for n, o in self.describe()["objects"].items()}

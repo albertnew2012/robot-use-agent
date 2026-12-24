@@ -62,6 +62,9 @@ class DirectMover:
     def hole(self, screw):
         return self.world.hole_state(screw)[0]
 
+    def near_seat(self, name):
+        return self.world.near_seat(name)
+
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         """passing: a point on the way, where it is enough to come near without settling.
         quat: any orientation of the hand, instead of pointing down with a turn of yaw."""
@@ -121,6 +124,9 @@ class ServerMover:
 
     def hole(self, screw):
         return self.robot._on_sim(lambda: self.world.hole_state(screw)[0])
+
+    def near_seat(self, name):
+        return self.robot._on_sim(lambda: self.world.near_seat(name))
 
     def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         self.yaw = self.yaw if yaw is None else yaw
@@ -609,6 +615,9 @@ def make_ready(m, key):
     if held and m.placed(held):  # stopped just before letting go of a part that is already where it belongs
         let_go(m, 0.08)
         held = None
+    near = held in want and m.near_seat(held)
+    if near and (held not in P.SCREWS or near == hole):  # it rests on the rim of its place: do_step lets go of it
+        return held, None
     if held in ("body", "top_wing") and lean(m.pose(held)) > 5:  # it hangs askew in the hand: it would not go on
         put_down(m)
         held = None
@@ -641,6 +650,11 @@ def make_ready(m, key):
 def do_step(m, key, held=None):
     """The step in the ordinary way: with the part that is already in the hand, or from taking it."""
     hole = key.split("_")[0]
+    # The hand holds this step's part on the rim of its seat, hole or stand, near enough for it to slide in by
+    # itself: the step is to let go. (A policy that never saw this kept pressing the part down on the rim.)
+    near = held and m.near_seat(held)
+    if near and (held in ("body", "top_wing") or (held == "drill" and key.endswith("_drill")) or near == hole):
+        return let_go(m, 0.08)
     if held in ("body", "top_wing"):
         return (place_body if held == "body" else place_wing)(m, in_hand(m, held))
     if key.endswith("_drill"):
