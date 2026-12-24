@@ -1,0 +1,59 @@
+"""Records what the policy would see and what the programs command, one episode per stage of the assembly.
+
+PlaneWorld.step() hands every action to before(), which stores the pictures, the state and the action, and may
+return a slightly different action to carry out: now and then the hand is pushed off its path for a few steps
+while it travels. The stored action stays the clean one, and the following steps show how to get back on course.
+
+Written here: videos as mp4 and states/actions as npz. train/plane_to_lerobot.py turns that into the layout that
+GR00T trains on.
+"""
+import json
+import pathlib
+
+import imageio
+import numpy as np
+
+
+class Recorder:
+    def __init__(self, folder, seed=0, push=0.04, size=256):
+        self.folder = pathlib.Path(folder)
+        (self.folder / "raw").mkdir(parents=True, exist_ok=True)
+        self.rng, self.push, self.size = np.random.default_rng(seed), push, size
+        self.count = len(list((self.folder / "raw").glob("*.npz")))
+        self.rows = None
+
+    def start(self, task, key, seed):
+        self.meta = dict(task=task, key=key, seed=seed)
+        self.rows = dict(state=[], action=[], image=[], wrist=[])
+        self.left, self.offset = 0, np.zeros(3)
+
+    def before(self, world, action):
+        r = self.rows
+        r["state"].append(world.state())
+        r["action"].append(np.asarray(action, dtype=np.float32))
+        r["image"].append(world.picture("agentview", self.size))
+        r["wrist"].append(world.picture("wrist", self.size))
+        out = np.array(action, dtype=float)
+        if self.left > 0:
+            self.left -= 1
+            out[:3] = np.clip(out[:3] + self.offset, -1, 1)
+        elif self.push and np.abs(out[:3]).max() > 0.95 and self.rng.random() < self.push:  # only while travelling
+            self.left = int(self.rng.integers(3, 9))
+            self.offset = np.clip(self.rng.normal(0, 0.6, 3), -1.2, 1.2)
+        return out
+
+    def stop(self, keep, **more):
+        rows, self.rows = self.rows, None
+        if not keep or not rows["action"]:
+            return None
+        name = "episode_%06d" % self.count
+        self.count += 1
+        for cam in ("image", "wrist"):
+            w = imageio.get_writer(str(self.folder / "raw" / ("%s_%s.mp4" % (name, cam))), fps=20, codec="libx264", quality=9,
+                                   macro_block_size=1, pixelformat="yuv420p")
+            for f in rows[cam]:
+                w.append_data(f)
+            w.close()
+        np.savez(self.folder / "raw" / (name + ".npz"), state=np.stack(rows["state"]), action=np.stack(rows["action"]),
+                 meta=json.dumps(dict(self.meta, **more)))
+        return name

@@ -3,7 +3,7 @@
 # model call goes to Ollama on this machine. It gets the robot tools and the recover skill, nothing else.
 #   ./run_agent_qwen.sh ["prompt"]        MODEL=... picks another Ollama model, LIMIT=... the seconds allowed (600)
 set -e
-cd "$(dirname "$0")/agent"
+cd "$(dirname "$0")/${AGENT_DIR:-agent}"   # AGENT_DIR=agent_plane for the toy airplane
 MODEL="${MODEL:-qwen3.8-agent}"
 # Through agent_proxy.py, which keeps the model's cache usable; without it every step rereads the whole conversation.
 (exec 3<>/dev/tcp/127.0.0.1/11500) 2>/dev/null || { nohup python3 ../agent_proxy.py > /dev/null 2>&1 & sleep 1; }

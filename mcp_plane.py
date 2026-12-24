@@ -1,0 +1,155 @@
+"""The agent's tools for the toy airplane, over MCP (stdio). Talks to robot/robot_server.py --world plane.
+
+The same three kinds of tool as in NVIDIA's picture: the learned policy (wam_act, watch, stop_wam), looking
+(get_image, check_assembly) and programs (cap_...). Needs Python 3.10+.
+"""
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+ROBOT = os.environ.get("ROBOT_URL", "http://127.0.0.1:8900")
+mcp = MCPServer("robot")
+
+
+def call(method: str, **args) -> dict:
+    request = urllib.request.Request(
+        ROBOT, json.dumps({"method": method, "args": args}).encode(), {"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=170) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        raise ToolError(e.read().decode()) from e  # only a ToolError's text reaches the agent
+    except urllib.error.URLError as e:
+        raise ToolError(f"robot server not reachable at {ROBOT}: {e.reason}") from e
+
+
+def pictures() -> list:
+    out = []
+    for name, data in call("images").items():
+        out += [f"camera: {name}", Image(data=base64.b64decode(data), format="png")]
+    return out
+
+
+def with_pictures(report: dict) -> list:
+    return [json.dumps(report)] + pictures()
+
+
+def assembly() -> dict:
+    """The short form of check_assembly: where each part is, and which steps hold."""
+    scene = call("scene")
+    if "objects" not in scene:
+        return scene
+    return dict(where={name: thing["where"] for name, thing in scene["objects"].items()}, steps=scene["assembled"])
+
+
+@mcp.tool()
+def get_task() -> dict:
+    """The task, and the instructions the policy understands, in the order of the assembly."""
+    return call("task")
+
+
+@mcp.tool()
+def get_image() -> list:
+    """Current camera images: from the front, from the wrist and from above."""
+    return pictures()
+
+
+@mcp.tool()
+def check_assembly() -> list:
+    """Where every part is and how far the assembly has come, with camera images. Use it after every step."""
+    return with_pictures(call("scene"))
+
+
+@mcp.tool()
+def wam_act(prompt: str, max_seconds: float = 40) -> dict:
+    """Start the learned policy on one instruction from get_task, word for word. Returns at once; the robot keeps
+    moving. Follow with watch. Calling it again replaces the instruction."""
+    return call("wam_act", prompt=prompt, max_seconds=max_seconds)
+
+
+@mcp.tool()
+def watch(seconds: float = 5) -> list:
+    """Let the robot run for up to this long, returning early on an event (DROPPED, MISSED, stalled, step done,
+    motion ended). Gives new events, robot state, the assembly and fresh camera images.
+    The policy keeps moving after watch returns, also while you think, until you call stop_wam."""
+    return with_pictures(dict(call("watch", seconds=seconds), assembly=assembly()))
+
+
+@mcp.tool()
+def stop_wam() -> list:
+    """Stop the policy now. The robot then stays still for as long as you need. Returns the assembly and images."""
+    return with_pictures(dict(call("stop_wam"), assembly=assembly()))
+
+
+@mcp.tool()
+def move_home() -> list:
+    """Bring the arm back to its starting posture. Whatever it holds stays held."""
+    return with_pictures(call("home"))
+
+
+@mcp.tool()
+def approach_object(name: str) -> list:
+    """Open the gripper and stop a hand's width above a part (wheel_base, body, top_wing, screw_1 to screw_4, drill)
+    or a hole (tail_hole, wing_hole). A good place to hand back to the policy from."""
+    return with_pictures(call("plane_program", name="approach", thing=name))
+
+
+@mcp.tool()
+def cap_put_down() -> list:
+    """Put whatever the gripper holds down on a free spot of the table, open the gripper and lift it."""
+    return with_pictures(call("plane_program", name="put_down"))
+
+
+@mcp.tool()
+def cap_put_back(name: str) -> list:
+    """Bring a screw back to the screw rack or the drill back to its stand, from wherever it stands upright or
+    hangs in the gripper. Not for one that lies on its side. name: screw_1 to screw_4, or drill."""
+    return with_pictures(call("plane_program", name="put_back", thing=name))
+
+
+@mcp.tool()
+def cap_clear(name: str) -> list:
+    """Take a screw or the drill that lies on its side and lay it on a free spot of the table, out of the way.
+    It cannot be stood up again. name: screw_1 to screw_4, or drill."""
+    return with_pictures(call("plane_program", name="clear", thing=name))
+
+
+@mcp.tool()
+def cap_take_off_wing() -> list:
+    """Lift the top wing off the body and lay it on the table, the right way round for the policy to take it."""
+    return with_pictures(call("plane_program", name="take_off_wing"))
+
+
+@mcp.tool()
+def cap_do_step(step: str) -> list:
+    """Do one step of the assembly by program instead of by the policy. Only after the policy has failed at this
+    step twice. step: body, tail_screw, tail_tight, wing, wing_screw or wing_tight."""
+    return with_pictures(call("plane_program", name=step))
+
+
+@mcp.tool()
+def cap_tug_wing() -> list:
+    """The final check: take the top wing and pull it up two centimetres. Tells whether the airplane came along."""
+    return with_pictures(call("plane_program", name="tug_wing"))
+
+
+@mcp.tool()
+def move_to_pose(x: float, y: float, z: float) -> list:
+    """Move the gripper in a straight line to a position, keeping its orientation. Stops the policy."""
+    return with_pictures(call("move_to_pose", x=x, y=y, z=z))
+
+
+@mcp.tool()
+def set_gripper(closed: bool) -> list:
+    """Close or open the gripper. Stops the policy."""
+    return with_pictures(call("set_gripper", closed=closed))
+
+
+if __name__ == "__main__":
+    mcp.run()

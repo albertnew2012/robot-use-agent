@@ -2,8 +2,10 @@
 
     python robot/robot_server.py --world mock
     python robot/robot_server.py --world libero --suite libero_goal --task-id 0
+    OMNI_KIT_ACCEPT_EULA=YES ~/isaaclab-env/bin/python robot/robot_server.py --world plane --seed 3
 
-Python 3.8 compatible and standard library only (apart from the world you load).
+Python 3.8 compatible and standard library only (apart from the world you load). Isaac Sim (--world plane) must own
+the main thread, so there the simulator loop runs on it and the HTTP server gets a thread of its own.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ import cap_sandbox
 
 
 class Robot:
-    def __init__(self, make_world, hz, run_dir, oracle=True, record=True, curobo=False):
+    def __init__(self, make_world, hz, run_dir, oracle=True, record=True, curobo=False, own_thread=True):
         self.make_world, self.hz, self.oracle, self.record = make_world, hz, oracle, record
         self.use_curobo, self.arm_planner = curobo, None
         self.commands = queue.Queue()
@@ -41,8 +43,13 @@ class Robot:
         self.run_dir = run_dir
         self.ready = threading.Event()
         self.error = None
-        self.thread = threading.Thread(target=self._run, daemon=True)
-        self.thread.start()
+        self.thread = threading.Thread(target=self._run, daemon=True) if own_thread else threading.current_thread()
+        if own_thread:
+            self.thread.start()
+
+    def run_here(self):
+        """The simulator loop on the calling thread, for a simulator that insists on the main thread."""
+        self._run()
 
     # ---- everything below _run happens on the simulator thread ----
     def _run(self):
@@ -103,9 +110,10 @@ class Robot:
             if job["kind"] == "move":
                 error = np.array(job["target"]) - world.observe()["eef_position"]
                 turn = world.turn_to(job["quat"]) if "quat" in job else np.zeros(3)
-                if np.linalg.norm(error) < job.get("within", 0.01) and np.linalg.norm(turn) < 0.05:
+                if np.linalg.norm(error) < job.get("within", 0.01) and np.linalg.norm(turn) < job.get("turned", 0.05):
                     return self._finish("reached")
-                action[:3] = np.clip(error / world.pos_scale, -1, 1)
+                speed = job.get("speed", 1.0)
+                action[:3] = np.clip(error / world.pos_scale, -speed, speed)
                 action[3:6] = np.clip(turn / world.rot_scale, -1, 1)
                 # Pushing against something: no progress for a second. Waiting longer changes nothing.
                 left = np.linalg.norm(error) + 0.2 * np.linalg.norm(turn)
@@ -449,6 +457,19 @@ class Robot:
     def saved_programs(self):
         return cap_sandbox.saved()
 
+    def plane_program(self, name, thing=""):
+        """An assembly step of robot/plane_programs.py by its key, or one of the repairs there."""
+        import plane_programs as pp
+
+        mover = pp.ServerMover(self)
+        if name in pp.PROGRAMS:
+            note = pp.PROGRAMS[name](mover)
+        elif name in pp.REPAIRS:
+            note = pp.REPAIRS[name](mover, thing)
+        else:
+            return {"error": "unknown program", "programs": sorted(pp.PROGRAMS) + sorted(pp.REPAIRS)}
+        return dict(self.status(), note=note, scene=self.scene())
+
     def set_gripper(self, closed):
         if not closed and hasattr(self.world, "detach"):
             self._on_sim(self.world.detach)
@@ -459,10 +480,10 @@ class Robot:
 
 
 # Programs repair what the policy got wrong, so it has to have tried first.
-PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved"}
+PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved", "plane_program"}
 AGENT_METHODS = {"task", "status", "images", "close_ups", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
                  "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
-                 "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs"}
+                 "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs", "plane_program"}
 
 
 def serve(robot, port):
@@ -508,7 +529,7 @@ def serve(robot, port):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--world", choices=["mock", "libero"], default="mock")
+    ap.add_argument("--world", choices=["mock", "libero", "plane"], default="mock")
     ap.add_argument("--port", type=int, default=8900)
     ap.add_argument("--hz", type=float, default=None, help="lower it to give a slow agent more time")
     ap.add_argument("--seed", type=int, default=0)
@@ -525,6 +546,8 @@ def main():
     ap.add_argument("--case", default=None, help="libero only: a recorded failure from robot/cases.json")
     ap.add_argument("--cases", default=None, help="another file of cases for --case")
     ap.add_argument("--task", default=None, help="libero only: word the task differently")
+    ap.add_argument("--gpu", type=int, default=0, help="plane only: the card Isaac Sim draws on")
+    ap.add_argument("--no-agent-cameras", action="store_true", help="plane only: only the two cameras of the policy")
     args = ap.parse_args()
     if args.case:
         cases = json.loads(pathlib.Path(args.cases or pathlib.Path(__file__).parent / "cases.json").read_text())
@@ -535,7 +558,12 @@ def main():
         args.episode, args.resets = case["episode"], case["resets"]
         args.task = args.task or case.get("task")
 
-    if args.world == "mock":
+    if args.world == "plane":
+        from plane_world import PlaneWorld as World
+
+        def make():
+            return World(seed=args.seed, port=args.policy_port, gpu=args.gpu, agent_cameras=not args.no_agent_cameras)
+    elif args.world == "mock":
         from mock_world import MockWorld as World
 
         def make():
@@ -552,7 +580,16 @@ def main():
 
     run_dir = pathlib.Path("runs") / (time.strftime("%Y%m%d-%H%M%S") + "-%d" % args.port)
     run_dir.mkdir(parents=True, exist_ok=True)
-    robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle, curobo=args.curobo)
+    main_thread = args.world == "plane"
+    robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle, curobo=args.curobo, own_thread=not main_thread)
+    if main_thread:
+        def announce():
+            robot.ready.wait()
+            print("robot server on http://127.0.0.1:%d  log: %s" % (args.port, run_dir), flush=True)
+            serve(robot, args.port)
+
+        threading.Thread(target=announce, daemon=True).start()
+        return robot.run_here()
     robot.ready.wait()
     if robot.error:
         raise SystemExit("could not start the world: " + robot.error)
