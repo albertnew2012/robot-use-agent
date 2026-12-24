@@ -69,9 +69,10 @@ def check_assembly() -> list:
 
 
 @mcp.tool()
-def wam_act(prompt: str, max_seconds: float = 40) -> dict:
+def wam_act(prompt: str, max_seconds: float = 60) -> dict:
     """Start the learned policy on the sentence of one step, word for word as in your guide: it knows no other
-    sentences. Returns at once; the robot keeps moving. Follow with watch. Calling it again replaces the sentence."""
+    sentences. Returns at once; the robot keeps moving. Follow with watch. Calling it again replaces the sentence.
+    The policy is stopped for you when the goal of the step holds; in every other case you have to stop it."""
     return call("wam_act", prompt=prompt, max_seconds=max_seconds)
 
 
@@ -79,7 +80,8 @@ def wam_act(prompt: str, max_seconds: float = 40) -> dict:
 def watch(seconds: float = 8) -> list:
     """Let the robot run for up to this long (20 at most), returning early on an event (DROPPED, MISSED, stalled,
     the goal of the step holds, motion ended). Gives new events, robot state, the assembly and fresh camera images.
-    The policy keeps moving after watch returns, also while you think, until you call stop_wam."""
+    Unless the goal of its step holds, the policy keeps moving after watch returns, also while you think, until
+    you call stop_wam."""
     return with_pictures(dict(call("watch", seconds=seconds), assembly=assembly()))
 
 

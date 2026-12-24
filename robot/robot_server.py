@@ -188,8 +188,12 @@ class Robot:
             if (self.world.grip < 0 and self.steps - at >= 12) or self.steps - at >= (20 if holds_on else 80):
                 job["told"] = True
                 if self.oracle:
-                    self._event("the goal of this step holds now: stop the policy and check" if holds_on else
-                                "the goal of this step holds now and the hand has let go: stop the policy and check")
+                    # The policy is stopped here, by the server. Left to the agent, it ran on for the ten seconds
+                    # and more that the language model takes to answer, and in that time took further screws out
+                    # of the rack and knocked the drill over. (The test without an agent stops it the same way.)
+                    self._event("the goal of this step holds%s: the policy has been stopped. Check, then go on"
+                                % ("" if holds_on else " and the hand has let go"))
+                    self._finish("goal reached")
 
     def _event(self, text):
         with self.changed:
