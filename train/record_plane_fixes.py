@@ -4,10 +4,10 @@
 
 Needs robot/groot_server.py running with the policy to be corrected (--policy-port). For every step of a layout the
 policy is given the step's sentence and works, unrecorded, until one of these: the step's goal holds; it has stopped
-moving; its time is up; or, now and then, a moment picked at random. If the goal does not hold, the program
-finish() takes over from exactly where the policy left the hand and the parts, and that is recorded as an episode
-for the same sentence. So the dataset gains the starts the policy really gets into, with the way out of them.
-Screws that the policy has knocked over and a drill that fell are first set right by hand, unrecorded (tidy()).
+moving; its time is up; or, now and then, a moment picked at random. If the goal does not hold, the programs
+take over from where the policy left the hand and the parts: first, unrecorded, whatever has to be set right
+(tidy() by hand, make_ready() by program), then the step itself (do_step()), which is recorded as an episode for
+the same sentence. So the dataset gains the starts the policy really gets into, with the way to the goal from them.
 
 The log tells how often the policy did a step by itself: a free test of it on layouts it has not seen.
 """
@@ -27,6 +27,7 @@ ap.add_argument("--policy-port", type=int, default=8000)
 ap.add_argument("--policy", default="groot", help="groot, or scripted:0.5 to test this script without a trained policy")
 ap.add_argument("--push", type=float, default=0.04, help="chance per travelling step that the hand is pushed off course")
 ap.add_argument("--seconds", type=float, default=45.0, help="the longest the policy may work on one step")
+ap.add_argument("--only", default="", help="steps the policy tries, e.g. tail_tight,wing_tight; the others are done by program")
 ap.add_argument("--early", type=float, default=0.3, help="share of steps where the policy is cut off at a random moment")
 args = ap.parse_args()
 
@@ -38,6 +39,7 @@ import plane_programs as PP  # noqa: E402
 from plane_record import Recorder  # noqa: E402
 
 first, last = (int(v) for v in args.seeds.split(":"))
+only = [k for k in args.only.split(",") if k]
 world = PlaneWorld(seed=first, policy=args.policy, port=args.policy_port, agent_cameras=False, gpu=args.gpu)
 policy = world.make_policy()
 rec = Recorder(args.out, seed=first, push=args.push)
@@ -71,24 +73,15 @@ def tidy(m):
     """What a person at the table would set right by hand before the demonstration goes on: screws that lean or
     lie go back upright into free holes of the rack, and a drill that fell goes back into its stand. The policy is
     not meant to learn these repairs (an agent has programs for them), so they are done at once and not recorded."""
-    held, where = world.held(), {n: o["where"] for n, o in world.describe()["objects"].items()}
-    screws = [s for s in P.SCREWS if s != held and not where[s].startswith("in the ") and where[s] != "held by the gripper"]
-    drill = held != "drill" and not PP.upright(world.pose("drill"))
-    if not screws and not drill:
+    if not world.untidy():
         return
     hand, _ = m.hand()
     if hand[2] < PP.TRAVEL - 0.03:  # out of the way first
         m.gripper(False, 0.3)
         m.move([hand[0], hand[1], PP.TRAVEL], seconds=5, passing=True)
-    rack, stand = world.pose("screw_rack"), world.pose("drill_stand")
-    holes = [PP.frame(rack, [x, 0.0, P.RACK_TOP - P.SCREW_SHAFT]) for x in P.RACK_HOLES]
-    for s in screws:
-        taken = [world.pose(o)[0][:2] for o in P.SCREWS if o != s]
-        world.set_pose(s, max(holes, key=lambda h: min(np.linalg.norm(h[:2] - t) for t in taken)), rack[1])
-    if drill:
-        world.set_pose("drill", PP.frame(stand, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT]), stand[1])
+    things = world.tidy()
     m.wait(0.5)
-    print("  tidied by hand: %s" % ", ".join(screws + ["drill"] * drill), flush=True)
+    print("  tidied by hand: %s" % ", ".join(things), flush=True)
 
 
 for seed in range(first, last):
@@ -96,17 +89,33 @@ for seed in range(first, last):
     rng = np.random.default_rng(20000 + seed)
     m, start, marks = PP.DirectMover(world), time.time(), []
     for key, prompt in PP.STAGES:
+        if only and key not in only:  # not what this run is after: done by program, unrecorded
+            PP.finish(m, key)
+            if not PP.stage_done(world, key):
+                break
+            marks.append(".")
+            continue
         why = policy_tries(key, prompt, rng)
         if PP.stage_done(world, key):
             marks.append("P")  # the policy did it
             continue
         m.grip, m.yaw = world.grip, PP.hand_yaw(m)  # the mover goes on from the hand as the policy left it
-        tidy(m)
+        # Not recorded: what a person would set right by hand (tidy), and what the programs set right before the
+        # step can be done in the ordinary way (a part laid flat, a screw taken out of the way: make_ready). Those
+        # are an agent's repairs. Recorded under the step's sentence they taught the policy to carry a body away
+        # from the wheel base. Recorded: the step itself, from wherever the hand then is (do_step).
+        held = problem = None
+        try:
+            tidy(m)
+            held, problem = PP.make_ready(m, key)
+        except Exception as e:  # noqa: BLE001
+            problem = repr(e)
         rec.start(prompt, key, seed)
         world.recorder = rec
         try:
-            problem = PP.finish(m, key)
-            m.wait(1.0)
+            if not problem:
+                problem = PP.do_step(m, key, held)
+                m.wait(1.0)
         except Exception as e:  # noqa: BLE001
             problem = repr(e)
         world.recorder = None

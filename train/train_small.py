@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
-from plane_record import late_start, pausing  # noqa: E402
+from plane_record import after_repairs, late_start, pausing  # noqa: E402
 
 
 def cache_episode(job):
@@ -69,10 +69,9 @@ def read(folders, cache, pauses, early="fix"):
             print("skipped (pictures and actions differ in number):", raw)
             continue
         keep = np.ones(n, bool) if pauses else ~pausing(e["state"], e["action"])
-        if early not in raw:  # recorded with the first programs: see late_start()
-            first = late_start(e["state"], e["action"])
-            keep[:first] = False
-            late += first > 0
+        first = after_repairs(e["state"], e["action"]) if early in raw else late_start(e["state"], e["action"])
+        keep[:first] = False  # see those two functions in robot/plane_record.py
+        late += first > 0
         for cam in ("image", "wrist"):
             at = pics[cam + "_at"]
             e[cam], e[cam + "_lo"], e[cam + "_hi"] = pics[cam], at[:-1][keep], at[1:][keep]
@@ -80,7 +79,7 @@ def read(folders, cache, pauses, early="fix"):
         e["rest"] = bool(pauses and np.abs(e["action"][-10:, :6]).max() < 1e-6)  # ended with the hand at rest
         dropped += n - int(keep.sum())
         episodes.append(e)
-    print("steps left out: %d (pauses%s); %d episodes begin later, after a rise that the programs no longer make" % (
+    print("steps left out: %d (pauses%s); %d episodes begin later (after a rise or a repair that is no longer recorded)" % (
         dropped, " kept" if pauses else "", late), flush=True)
     return episodes
 

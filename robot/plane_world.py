@@ -62,7 +62,8 @@ def axis_angle(q):
 
 
 DRILL_IN = 0.012  # the same for the drill and its stand
-SCREW_IN = 0.008  # metres from a hole's middle within which a screw that is let go slides in
+DRILL_ON = 0.012  # how far the drill's bit may be off the middle of a screw's head and still turn it
+SCREW_IN = 0.012  # metres from a hole's middle within which a screw that is let go slides in
 SLIDE_IN = (0.020, 12.0)  # metres and degrees from its seat within which a body or wing that is let go slides in
 
 
@@ -415,15 +416,16 @@ class PlaneWorld:
 
     def _screws_in(self):
         """The same for screws: the holes of a toy are countersunk. A screw that has been let go standing within
-        SCREW_IN of a hole that no other screw is in or at, with the hand out of the way, slides into it."""
-        if self.grip > 0:
+        SCREW_IN of a hole that no other screw is in or at slides into it. (A hand that carries a screw hides the
+        hole from the camera between its fingers, so a policy cannot aim much finer than this.)"""
+        if self.grip > 0 or self.observe()["gripper_width"] < 0.035:  # the fingers have to be off its head
             return
-        hand, (bpos, bquat) = self._tcp()[0][2], self.pose("body")
+        bpos, bquat = self.pose("body")
         where = {s: rotate(quat_inv(bquat), self.pose(s)[0] - bpos) for s in P.SCREWS}
         for screw, rel in where.items():
             squat = self.pose(screw)[1]
             lean = math.degrees(math.acos(float(np.clip(np.dot(rotate(squat, [0, 0, 1.0]), rotate(bquat, [0, 0, 1.0])), -1, 1))))
-            if self.hole_state(screw)[0] or lean > 25 or hand < self.pose(screw)[0][2] + P.SCREW_HEAD_TOP + 0.01:
+            if self.hole_state(screw)[0] or lean > 25:  # no waiting for the hand to rise: a screw falls over at once
                 continue
             for hole, (x, y) in P.HOLES.items():
                 top = P.BODY_TOP + (P.WING_THICK if hole == "wing" and self.wing_seated() else 0.0)
@@ -467,7 +469,7 @@ class PlaneWorld:
                 continue
             spos, squat = self.pose(screw)
             head = spos + rotate(squat, [0.0, 0.0, P.SCREW_HEAD_TOP])
-            on = upright and np.linalg.norm((dpos - head)[:2]) < 0.007 and abs(dpos[2] - head[2]) < 0.005
+            on = upright and np.linalg.norm((dpos - head)[:2]) < DRILL_ON and abs(dpos[2] - head[2]) < 0.006
             if screw in self.sinking:
                 self.sinking[screw] += 1
                 if up < 1.5 or self.sinking[screw] > 2 * self.hz:
@@ -581,6 +583,31 @@ class PlaneWorld:
         r = lambda v: [round(float(x), 4) for x in v]  # noqa: E731
         return dict(hand=r(pos), yaw=round(float(yaw_of(quat_mul(quat, quat_inv(DOWN)))), 3), width=round(float(self.observe()["gripper_width"]), 4),
                     held=self.held(), parts={n: r(self.pose(n)[0]) + [round(float(yaw_of(self.pose(n)[1])), 3)] for n in self.parts})
+
+    def untidy(self):
+        """What tidy() would set right: screws that lean or lie somewhere, and the drill if it has fallen."""
+        held, where = self.held(), {n: o["where"] for n, o in self.describe()["objects"].items()}
+        out = [s for s in P.SCREWS if s != held and not where[s].startswith("in the ")]
+        out += ["drill"] * (held != "drill" and rotate(self.pose("drill")[1], [0, 0, 1.0])[2] < 0.9)
+        return out + [n for n in ("body", "top_wing") if n != held and rotate(self.pose(n)[1], [0, 0, 1.0])[2] < 0.5]  # on its side
+
+    def tidy(self):
+        """For recording and for tests, never for the agent: what a person at the table would set right by hand.
+        Screws that lean or lie go back upright into free holes of the rack, a fallen drill into its stand, and a
+        body or wing that lies on its side goes back to where it lay at the start.
+        The hand should be out of the way above the table before this is called."""
+        things = self.untidy()
+        (rpos, rquat), (spos, squat) = self.pose("screw_rack"), self.pose("drill_stand")
+        holes = [rpos + rotate(rquat, [x, 0.0, P.RACK_TOP - P.SCREW_SHAFT]) for x in P.RACK_HOLES]
+        for s in things:
+            if s in ("body", "top_wing"):  # back to where it lay at the start, which is free
+                self.set_pose(s, *self.first[s])
+            elif s == "drill":
+                self.set_pose("drill", spos + rotate(squat, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT]), squat)
+            else:
+                taken = [self.pose(o)[0][:2] for o in P.SCREWS if o != s]
+                self.set_pose(s, max(holes, key=lambda h: min(np.linalg.norm(h[:2] - t) for t in taken)), rquat)
+        return things
 
     def drill_home(self):
         stand = self._rel("drill", "drill_stand")[0]

@@ -40,6 +40,19 @@ def late_start(state, action):
     return int(high[0]) if np.linalg.norm(state[0, :2] - state[taken[0], :2]) < 0.10 else 0
 
 
+def after_repairs(state, action):
+    """The step at which a takeover episode of the first three rounds should begin to count. They were recorded
+    with the repairs in them (an askew body carried to the table and laid flat, a wrong part put back, ...), all
+    under the step's own sentence. The step itself begins after the last time the gripper let go of something
+    before it took the part it then went on with. 0 when there was no such repair."""
+    grip, width = action[:, 6], state[:, 6] - state[:, 7]
+    closes = np.flatnonzero((grip[1:] > 0) & (grip[:-1] < 0)) + 1
+    taken = [c for c in closes if c + 25 < len(grip) and width[c + 25] > 0.004 and grip[c + 25] > 0]  # closed on something
+    opens = np.flatnonzero((grip[1:] < 0) & (grip[:-1] > 0)) + 1
+    before = [o for o in opens if taken and o < taken[-1]]
+    return int(before[-1]) if before else 0
+
+
 class Recorder:
     def __init__(self, folder, seed=0, push=0.04, size=256):
         self.folder = pathlib.Path(folder)

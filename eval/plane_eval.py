@@ -62,7 +62,7 @@ class Robot:
         return done()
 
 
-def one(robot, mode, seed, seconds, retries, tag):
+def one(robot, mode, seed, seconds, retries, tag, tidy=False):
     robot.call("reset", seed=seed, run="%s-%d" % (tag, seed))
     reached, by_policy = [], []
     if mode == "skills":
@@ -70,6 +70,8 @@ def one(robot, mode, seed, seconds, retries, tag):
             ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
             by_policy.append(bool(ok))
             if not ok:  # the program does it, from wherever the policy left things
+                if tidy:  # after screws that fell over and a fallen drill were set right by hand
+                    robot.call("tidy")
                 answer = robot.call("plane_program", name=key)
                 if not robot.score()["stages"].get(key):
                     print("  layout %d, %s: the program did not get there either: %s" % (seed, key, answer.get("note") or answer.get("error")), flush=True)
@@ -105,6 +107,8 @@ def main():
     ap.add_argument("--seeds", default="5000:5010", help="first:last, the last not included")
     ap.add_argument("--seconds", type=float, default=60, help="most seconds of policy for one step")
     ap.add_argument("--retries", type=int, default=0)
+    ap.add_argument("--tidy", action="store_true", help="skills mode: fallen screws and a fallen drill are set right by hand before a "
+                    "program repairs a step, so that every step gets its try by the policy")
     ap.add_argument("--url", default="http://127.0.0.1:8900")
     ap.add_argument("--tag", default=None)
     args = ap.parse_args()
@@ -114,7 +118,7 @@ def main():
     out = pathlib.Path("runs") / (tag + ".jsonl")
     out.parent.mkdir(exist_ok=True)
     for seed in range(first, last):
-        row = one(robot, args.mode, seed, args.seconds, args.retries, tag)
+        row = one(robot, args.mode, seed, args.seconds, args.retries, tag, args.tidy)
         rows.append(row)
         with open(out, "a") as f:
             f.write(json.dumps(row) + "\n")

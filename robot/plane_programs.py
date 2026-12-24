@@ -433,6 +433,11 @@ def stand_drill(m):
         pose = m.pose("drill")
         if upright(pose):
             return put_back(m, "drill")
+        if abs(rotate(pose[1], [0, 0, 1.0])[2]) > 0.25:  # it leans on something: taken so, it would hang askew
+            clear(m, "drill")
+            pose = m.pose("drill")
+            if upright(pose):
+                return put_back(m, "drill")
         axis = rotate(pose[1], [0, 0, 1.0])
         lying = math.atan2(axis[1], axis[0])  # where its top points
         at = frame(pose, [0.0, 0.0, 0.105])
@@ -497,6 +502,9 @@ def take_off_wing(m):
     """The top wing from wherever it is to a free spot of the table, hole to the left as the robot sees it."""
     spot = free_spot(m, ((0.50, 0.58), (-0.32, 0.32)))
     hold = pick(m, "top_wing", wrap(math.pi / 2 - yaw_of(m.pose("top_wing")[1])), spot)
+    if m.held() != "top_wing":  # it lies against something that keeps the fingers off its knob
+        m.gripper(False, 0.3)
+        return "the knob of the top wing could not be taken where it lies"
     carry_to(m, hold, [spot[0], spot[1], 0.0], math.pi / 2, above=0.03)
     let_go(m)
 
@@ -567,9 +575,12 @@ def in_the_way(m, key):
     return out
 
 
-def finish(m, key):
-    """A step from wherever things stand, for taking over from a policy that got stuck. What the hand holds is
-    used if it is this step's part and put away if it is not; a step that is half done is taken up where it is."""
+def make_ready(m, key):
+    """Everything that has to be set right before a step can be done in the ordinary way, from wherever a policy
+    left things. Returns (the part the hand holds and can go on with, or None; what cannot be set right, or None).
+    What the hand holds is kept if it is this step's part and put away if it is not; a part that is already in
+    place is let go of; an askew body or wing is laid flat on the table; screws in the way are removed; a fallen
+    drill is stood up."""
     hole = key.split("_")[0]
     want = {"body": ("body",), "wing": ("top_wing",)}.get(key) or (("drill",) if key.endswith("tight") else P.SCREWS)
     held = m.held()
@@ -579,36 +590,53 @@ def finish(m, key):
     if held in ("body", "top_wing") and lean(m.pose(held)) > 5:  # it hangs askew in the hand: it would not go on
         put_down(m)
         held = None
-    if held in want and (held in ("body", "top_wing") or upright(m.pose(held))):
-        hold = in_hand(m, held)
-        if held in ("body", "top_wing"):  # these go on in one way only: can the wrist turn that far over there?
-            onto = m.pose("wheel_base" if held == "body" else "body")
-            if reach_ok(wrap(yaw_of(onto[1]) - hold[1]), onto[0][0], onto[0][1]):
-                return (place_body if held == "body" else place_wing)(m, hold)
-        elif held == "drill":
-            if not m.tight(hole):
-                press_screw(m, hold, hole)
-            return drill_home(m)
-        else:
-            return place_screw(m, hold, hole)
-    if held:
-        if held in P.SCREWS + ("drill",) and upright(m.pose(held)):
-            put_back(m, held)
-        else:
+    if held in ("body", "top_wing"):  # these go on in one way only: can the wrist turn that far over there?
+        onto = m.pose("wheel_base" if held == "body" else "body")
+        if held not in want or not reach_ok(wrap(yaw_of(onto[1]) - in_hand(m, held)[1]), onto[0][0], onto[0][1]):
             put_down(m)
-    for screw in in_the_way(m, key):  # a screw in the wrong hole, or stuck on the rim of the right one
-        (put_back if upright(m.pose(screw)) else clear)(m, screw)
+            held = None
+    elif held and (held not in want or not upright(m.pose(held))):
+        (put_back if upright(m.pose(held)) else put_down)(m, *((held,) if upright(m.pose(held)) else ()))
+        held = None
+    for screw in in_the_way(m, key):  # a screw in the wrong hole, or lying on the airplane
+        if screw != held:
+            (put_back if upright(m.pose(screw)) else clear)(m, screw)
     part = {"body": "body", "wing": "top_wing"}.get(key)
-    if part and not m.placed(part) and (lean(m.pose(part)) > 4 or m.pose(part)[0][2] > 0.012):
-        to_table(m, part)  # it sits askew on something: taken from there it would hang askew in the hand
-    if key.endswith("tight"):
-        if not upright(m.pose("drill")):
-            problem = stand_drill(m) and stand_drill(m)  # a second go when the first did not end upright
-            if problem:
-                return problem
-        if m.tight(hole):
-            return put_back(m, "drill")
+    if part and not held and not m.placed(part) and (lean(m.pose(part)) > 4 or m.pose(part)[0][2] > 0.012):
+        problem = to_table(m, part)  # it sits askew on something: taken from there it would hang askew in the hand
+        if problem:
+            return None, problem
+    if key.endswith("tight") and not held and not upright(m.pose("drill")):
+        problem = stand_drill(m)
+        if problem and not upright(m.pose("drill")):  # once more from a free spot of the table
+            clear(m, "drill")
+            problem = stand_drill(m)
+        if problem:
+            return None, problem
+    return held, None
+
+
+def do_step(m, key, held=None):
+    """The step in the ordinary way: with the part that is already in the hand, or from taking it."""
+    hole = key.split("_")[0]
+    if held in ("body", "top_wing"):
+        return (place_body if held == "body" else place_wing)(m, in_hand(m, held))
+    if held == "drill":
+        if not m.tight(hole):
+            press_screw(m, in_hand(m, held), hole)
+        return drill_home(m)
+    if held:
+        return place_screw(m, in_hand(m, held), hole)
+    if key.endswith("tight") and m.tight(hole):
+        return put_back(m, "drill")
     return PROGRAMS[key](m)
+
+
+def finish(m, key):
+    """A step from wherever things stand, for taking over from a policy that got stuck: first whatever has to be
+    set right (make_ready), then the step itself (do_step)."""
+    held, problem = make_ready(m, key)
+    return problem or do_step(m, key, held)
 
 
 def stage_done(world, key):

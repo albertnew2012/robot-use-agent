@@ -509,6 +509,17 @@ class Robot:
             return {"error": "unknown program", "programs": sorted(pp.PROGRAMS) + sorted(pp.REPAIRS)}
         return dict(self.status(), note=note, scene=self.scene())
 
+    def tidy(self):  # for tests, not the agent: what a person at the table would set right by hand
+        if not hasattr(self.world, "untidy") or not self._on_sim(self.world.untidy):
+            return {"tidied": []}
+        here = self.status()["eef_position"]
+        if here[2] < 0.27:
+            self._primitive("gripper", 0.4, grip=-1.0)
+            self._primitive("move", 5.0, target=[here[0], here[1], 0.30])
+        things = self._on_sim(self.world.tidy)
+        self._primitive("gripper", 0.5, grip=-1.0)
+        return {"tidied": things}
+
     def set_gripper(self, closed):
         if not closed and hasattr(self.world, "detach"):
             self._on_sim(self.world.detach)
@@ -571,7 +582,7 @@ def serve(robot, port):
             try:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 method, args = body["method"], body.get("args", {})
-                if method not in AGENT_METHODS | {"disturb", "reset"}:
+                if method not in AGENT_METHODS | {"disturb", "reset", "tidy"}:
                     return self._send(404, {"error": "unknown method"})
                 if method not in ("images", "status", "watch", "scene", "marked", "close_ups"):
                     robot._log({"call": method, "args": args})
