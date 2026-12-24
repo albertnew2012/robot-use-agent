@@ -10,5 +10,8 @@ MODEL="${MODEL:-qwen3.8-agent}"
 export ANTHROPIC_BASE_URL=http://localhost:11500 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY=
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 MAX_THINKING_TOKENS=0   # ask for as little thinking as possible
+# Without this the harness adds the index of your own Claude Code notes for this repo to the agent's instructions
+# (seen: "10 min cap, one run first ..."), which are no business of the agent's.
+export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
 exec timeout "${LIMIT:-600}" claude -p "${1:-Do the task.}" --model "$MODEL" --effort low --tools Skill --allowedTools "mcp__robot Skill" \
   --mcp-config .mcp.json --strict-mcp-config --setting-sources project --output-format stream-json --verbose < /dev/null
