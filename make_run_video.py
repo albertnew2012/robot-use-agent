@@ -103,8 +103,9 @@ def main():
             d.text((x, y), ("> " + text)[:64], font=small, fill=COLORS.get(name, AMBER if name.startswith("cap_") else BLUE))
             y += 20
         if state["alert"]:
-            d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(110, 60, 20))
-            d.text((x, y + 9), "ALERT: " + state["alert"][:58], font=small, fill=WHITE)
+            good = state["alert"].startswith("the goal of this step holds")  # not an alert: the step is done
+            d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(30, 90, 40) if good else (110, 60, 20))
+            d.text((x, y + 9), "GOAL REACHED: the policy has been stopped" if good else "ALERT: " + state["alert"][:58], font=small, fill=WHITE)
         if state["wrist"]:
             im.paste(ImageOps.contain(state["wrist"], (230, 230), Image.LANCZOS), (x, H - 244))
             for i, l in enumerate(state["shown"]):
