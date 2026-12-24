@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "robot"))
-from plane_record import after_repairs, late_start, pausing  # noqa: E402
+from plane_record import BACK, after_repairs, drill_way_back, late_start, pausing  # noqa: E402
 
 
 def cache_episode(job):
@@ -58,7 +58,7 @@ def read(folders, cache, pauses, early="fix"):
         print("reading %d videos into %s ..." % (2 * len(todo), cache), flush=True)
         with multiprocessing.Pool(10) as pool:
             pool.map(cache_episode, todo, chunksize=4)
-    episodes, dropped, late = [], 0, 0
+    episodes, dropped, late, halved = [], 0, 0, 0
     for raw, out in jobs:
         d, pics = np.load(raw), np.load(out)
         meta = json.loads(str(d["meta"]))
@@ -72,13 +72,23 @@ def read(folders, cache, pauses, early="fix"):
         first = after_repairs(e["state"], e["action"]) if early in raw else late_start(e["state"], e["action"])
         keep[:first] = False  # see those two functions in robot/plane_record.py
         late += first > 0
-        for cam in ("image", "wrist"):
-            at = pics[cam + "_at"]
-            e[cam], e[cam + "_lo"], e[cam + "_hi"] = pics[cam], at[:-1][keep], at[1:][keep]
-        e["state"], e["action"] = e["state"][keep], e["action"][keep]
-        e["rest"] = bool(pauses and np.abs(e["action"][-10:, :6]).max() < 1e-6)  # ended with the hand at rest
         dropped += n - int(keep.sum())
-        episodes.append(e)
+        # Tightening and putting the drill back were one step in the first recordings: such an episode becomes two.
+        cut = drill_way_back(e["state"], e["action"]) if str(e["key"]).endswith("_tight") else n
+        for a, b, back in ((0, cut, False), (cut, n, True)):
+            part = keep & (np.arange(n) >= a) & (np.arange(n) < b)
+            if part.sum() < 8:
+                continue
+            piece = dict(e, state=e["state"][part], action=e["action"][part])
+            if back:
+                piece.update(task=BACK, key=e["key"].replace("_tight", "_drill"))
+                halved += 1
+            for cam in ("image", "wrist"):
+                at = pics[cam + "_at"]
+                piece[cam], piece[cam + "_lo"], piece[cam + "_hi"] = pics[cam], at[:-1][part], at[1:][part]
+            piece["rest"] = bool(pauses and np.abs(piece["action"][-10:, :6]).max() < 1e-6)  # ended with the hand at rest
+            episodes.append(piece)
+    print("%d episodes of the old step 'tighten and put the drill back' gave a second episode, '%s'" % (halved, BACK), flush=True)
     print("steps left out: %d (pauses%s); %d episodes begin later (after a rise or a repair that is no longer recorded)" % (
         dropped, " kept" if pauses else "", late), flush=True)
     return episodes
@@ -89,7 +99,8 @@ def whole_sentence(episodes):
     steps = {}
     for e in episodes:
         steps.setdefault(e["task"], set()).add(e["key"])
-    return next((t for t, keys in steps.items() if len(keys) > 1), None)
+    most = max(steps, key=lambda t: len(steps[t]))  # ("put the drill back" serves two steps, this one all of them)
+    return most if len(steps[most]) > 2 else None
 
 
 def main():
@@ -181,8 +192,14 @@ def main():
     model = small_policy.SmallPolicy(tasks, horizon=args.horizon, pretrained=True)
     if args.init:
         saved = torch.load(args.init, map_location="cpu", weights_only=False)
-        assert saved["config"]["tasks"] == tasks, "the sentences differ from those of --init"
-        small_policy.fill(model, saved["model"])
+        weights, before = dict(saved["model"]), saved["config"]["tasks"]
+        if before != tasks:  # a sentence more than then: each sentence keeps its vector, a new one starts from the tightening ones
+            near = [i for i, t in enumerate(before) if "tighten" in t] or list(range(len(before)))
+            for name in ("task.weight", "task_query.weight"):
+                if name in weights:
+                    weights[name] = torch.stack([weights[name][before.index(t)] if t in before else weights[name][near].mean(0) for t in tasks])
+            print("sentences of --init: %d, now: %d" % (len(before), len(tasks)), flush=True)
+        small_policy.fill(model, weights)
     else:
         states = np.concatenate([e["state"] for e in train])
         model.state_mean.copy_(torch.tensor(states.mean(0)))

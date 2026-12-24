@@ -27,7 +27,8 @@ ap.add_argument("--policy-port", type=int, default=8000)
 ap.add_argument("--policy", default="groot", help="groot, or scripted:0.5 to test this script without a trained policy")
 ap.add_argument("--push", type=float, default=0.04, help="chance per travelling step that the hand is pushed off course")
 ap.add_argument("--seconds", type=float, default=45.0, help="the longest the policy may work on one step")
-ap.add_argument("--only", default="", help="steps the policy tries, e.g. tail_tight,wing_tight; the others are done by program")
+ap.add_argument("--only", default="", help="steps the policy tries, e.g. tail_tight,tail_drill,wing_tight,wing_drill; the others are "
+                "done by program")
 ap.add_argument("--early", type=float, default=0.3, help="share of steps where the policy is cut off at a random moment")
 args = ap.parse_args()
 
@@ -58,8 +59,8 @@ def policy_tries(key, prompt, rng):
             if PP.stage_done(world, key):
                 for i in range(100):  # until it has let go and backed off, as when a supervisor stops it
                     world.step(np.asarray(policy.action(prompt), dtype=float))
-                    if i >= 20 and world.held() is None and world.grip < 0:
-                        break
+                    if i >= 20 and (key.endswith("_tight") or (world.held() is None and world.grip < 0)):
+                        break  # (after tightening the drill stays in the hand: a second, and it is stopped)
                 return "done"
             trail.append(np.append(world._tcp()[0], world.observe()["gripper_width"]))
             if len(trail) > 8 and np.abs(trail[-1] - trail[-9]).max() < 0.004:  # nothing has moved for four seconds

@@ -12,5 +12,5 @@ SECS=$(( $(date +%s) - START )); post '{"method":"stop_wam","args":{}}' > /dev/n
 SCORE=$(curl -s "localhost:$PORT/eval"); SCENE=$(post '{"method":"scene","args":{}}')
 { echo "layout $SEED, $SECS s, agent exit $CODE (124 = out of time)"; echo "$SCORE"; echo "$SCENE"; echo
   python3 read_agent_log.py "runs/$TAG.jsonl"; } > "runs/$TAG.txt"
-python3 -c 'import json,sys; s=json.loads(sys.argv[1]); print("ASSEMBLED" if s["success_now"] else "not assembled: %d of 6 steps hold" % sum(s["stages"].values()))' "$SCORE" | tee "tmp/$TAG.verdict"
+python3 -c 'import json,sys; s=json.loads(sys.argv[1]); print("ASSEMBLED" if s["success_now"] else "not assembled: %d of 8 steps hold" % sum(s["stages"].values()))' "$SCORE" | tee "tmp/$TAG.verdict"
 .venv/bin/python make_run_video.py "runs/$TAG.jsonl" "runs/$TAG.frames" "runs/$TAG.mp4" "Simulator's verdict: $(cat "tmp/$TAG.verdict") ($SECS s)"

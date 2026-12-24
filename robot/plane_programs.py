@@ -12,17 +12,23 @@ import plane_parts as P
 from plane_world import down_quat, quat_inv, rotate, yaw_of, yaw_quat
 
 TRAVEL = 0.30  # height of the fingertip point when carrying something across the table
-STAGES = [  # (key, what the policy is told, program)
+STAGES = [  # (key, what the policy is told)
     ("body", "put the airplane body on the wheel base"),
     ("tail_screw", "put a screw in the tail hole"),
     ("tail_tight", "tighten the tail screw with the drill"),
+    ("tail_drill", "put the drill back in its stand"),
     ("wing", "put the top wing on the airplane body"),
     ("wing_screw", "put a screw in the wing hole"),
     ("wing_tight", "tighten the wing screw with the drill"),
+    ("wing_drill", "put the drill back in its stand"),
 ]
+# Tightening and putting the drill back were one step at first. With the drill in the hand above its stand, a
+# policy that sees one moment at a time cannot tell "just taken" from "about to go back": the only difference is
+# a screw 10 mm lower, a third of a metre away. It took the drill and put it back, again and again. As two steps
+# the sentence tells them apart.
 
 
-WHOLE = "assemble the toy airplane"  # the one sentence for all six stages
+WHOLE = "assemble the toy airplane"  # the one sentence for all stages
 
 
 def wrap(angle, period=2 * math.pi):
@@ -319,8 +325,16 @@ def drill_home(m):
 
 
 def tighten(m, hole):
+    """Take the drill and tighten the screw in a hole. Ends with the drill in the hand above the screw."""
     press_screw(m, pick(m, "drill"), hole)
-    drill_home(m)
+
+
+def drill_back(m):
+    """The drill back into its stand: from the hand, or from wherever it stands."""
+    if m.held() == "drill":
+        return drill_home(m)
+    if not m.placed("drill"):
+        return put_back(m, "drill")
 
 
 def approach(m, name):
@@ -550,6 +564,7 @@ PROGRAMS = {
     "body": put_body, "wing": put_wing,
     "tail_screw": lambda m: put_screw(m, "tail"), "wing_screw": lambda m: put_screw(m, "wing"),
     "tail_tight": lambda m: tighten(m, "tail"), "wing_tight": lambda m: tighten(m, "wing"),
+    "tail_drill": drill_back, "wing_drill": drill_back,
 }
 REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "put_back": put_back, "clear": clear,
            "stand_drill": lambda m, thing="": stand_drill(m),
@@ -582,7 +597,7 @@ def make_ready(m, key):
     place is let go of; an askew body or wing is laid flat on the table; screws in the way are removed; a fallen
     drill is stood up."""
     hole = key.split("_")[0]
-    want = {"body": ("body",), "wing": ("top_wing",)}.get(key) or (("drill",) if key.endswith("tight") else P.SCREWS)
+    want = {"body": ("body",), "wing": ("top_wing",)}.get(key) or (P.SCREWS if key.endswith("_screw") else ("drill",))
     held = m.held()
     if held and m.placed(held):  # stopped just before letting go of a part that is already where it belongs
         let_go(m, 0.08)
@@ -606,7 +621,7 @@ def make_ready(m, key):
         problem = to_table(m, part)  # it sits askew on something: taken from there it would hang askew in the hand
         if problem:
             return None, problem
-    if key.endswith("tight") and not held and not upright(m.pose("drill")):
+    if key.endswith(("_tight", "_drill")) and not held and not upright(m.pose("drill")):
         problem = stand_drill(m)
         if problem and not upright(m.pose("drill")):  # once more from a free spot of the table
             clear(m, "drill")
@@ -621,14 +636,14 @@ def do_step(m, key, held=None):
     hole = key.split("_")[0]
     if held in ("body", "top_wing"):
         return (place_body if held == "body" else place_wing)(m, in_hand(m, held))
-    if held == "drill":
-        if not m.tight(hole):
-            press_screw(m, in_hand(m, held), hole)
-        return drill_home(m)
+    if key.endswith("_drill"):
+        return drill_back(m)
+    if key.endswith("_tight"):
+        if m.tight(hole):
+            return None
+        return press_screw(m, in_hand(m, held), hole) if held == "drill" else PROGRAMS[key](m)
     if held:
         return place_screw(m, in_hand(m, held), hole)
-    if key.endswith("tight") and m.tight(hole):
-        return put_back(m, "drill")
     return PROGRAMS[key](m)
 
 
@@ -645,9 +660,9 @@ def stage_done(world, key):
         return world.body_seated()
     if key == "wing":
         return world.wing_seated()
+    hole = key.split("_")[0]
     if key.endswith("_screw"):
-        hole = key[:-6]
         return any(world.hole_state(s)[0] == hole for s in P.SCREWS)
-    hole = key[:-6]
-    drill = world.describe()["objects"]["drill"]["where"]
-    return world.tight(hole) and drill == "in the drill stand"
+    if key.endswith("_tight"):
+        return world.tight(hole)
+    return world.tight(hole) and world.drill_home() and world.held() != "drill"  # the drill is back

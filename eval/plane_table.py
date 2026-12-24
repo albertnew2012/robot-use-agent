@@ -11,7 +11,7 @@ import pathlib
 import re
 import sys
 
-STEPS = ["body", "tail_screw", "tail_tight", "wing", "wing_screw", "wing_tight"]
+STEPS = ["body", "tail_screw", "tail_tight", "tail_drill", "wing", "wing_screw", "wing_tight", "wing_drill"]
 
 
 def median(values):
@@ -53,7 +53,7 @@ def with_agent(tags, name):
             claim = ""
         out["wrong"] += bool(claim) and not admits and not won
         seconds.append(took)
-        print("%-28s %-13s %4d s  steps %d of 6 (policy %d, program %d), policy starts %d%s" % (
+        print("%-28s %-13s %4d s  steps %d of 8 (policy %d, program %d), policy starts %d%s" % (
             tag, "ASSEMBLED" if won else "not assembled", took, len(holds), by.count("policy"), by.count("program"),
             sum(s.get("policy_starts", {}).values()), "" if won or not claim else "  SAYS IT FAILED" if admits else "  CLAIMED DONE"))
     out["seconds"] = median(seconds)
@@ -69,7 +69,7 @@ def main():
             tags += sorted(pathlib.Path(p).stem for p in glob.glob("runs/%s.txt" % a))
     if tags:
         rows.append(with_agent(tags, "with the agent"))
-    print('\n| Setting | Layouts | Assembled | Steps that hold, of 6 | ... by the policy | ... by a program | Wrong "done" | Median time |')
+    print('\n| Setting | Layouts | Assembled | Steps that hold, of 8 | ... by the policy | ... by a program | Wrong "done" | Median time |')
     print("|---|---|---|---|---|---|---|---|")
     for r in rows:
         n = max(r["layouts"], 1)

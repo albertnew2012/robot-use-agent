@@ -5,7 +5,7 @@
 Modes
   whole     one sentence for the whole assembly ("assemble the toy airplane"), started again until the airplane
             is assembled or the time is up. Nobody tells the policy which step comes next.
-  steps     the six sentences in order. The simulator's own state says when a step's goal holds, and then the
+  steps     the steps' sentences in order. The simulator's own state says when a step's goal holds, and then the
             next sentence is given; a step gets --seconds at most. No repairs; --retries N gives a failed step
             N more tries from wherever the last one left things.
   skills    every step is tried once by the policy; a step it fails is then done by the scripted program, so that
@@ -24,9 +24,11 @@ STAGES = [
     ("body", "put the airplane body on the wheel base"),
     ("tail_screw", "put a screw in the tail hole"),
     ("tail_tight", "tighten the tail screw with the drill"),
+    ("tail_drill", "put the drill back in its stand"),
     ("wing", "put the top wing on the airplane body"),
     ("wing_screw", "put a screw in the wing hole"),
     ("wing_tight", "tighten the wing screw with the drill"),
+    ("wing_drill", "put the drill back in its stand"),
 ]
 WHOLE = "assemble the toy airplane"
 
@@ -44,13 +46,14 @@ class Robot:
         with urllib.request.urlopen(self.url + "/eval", timeout=60) as r:
             return json.load(r)
 
-    def run_policy(self, prompt, seconds, done):
-        """Let the policy work on one sentence until done() is true, it has ended, or the time is up."""
+    def run_policy(self, prompt, seconds, done, holds_on=False):
+        """Let the policy work on one sentence until done() is true, it has ended, or the time is up.
+        holds_on: the step ends with something in the hand (tightening), so there is no letting go to wait for."""
         self.call("wam_act", prompt=prompt, max_seconds=seconds)
         while True:
             report = self.call("watch", seconds=2)
             if done():  # as an attentive supervisor would: let it let go and back off, then stop it
-                for _ in range(8):
+                for _ in range(0 if holds_on else 8):
                     if not any(o["where"] == "held by the gripper" for o in self.call("scene")["objects"].values()):
                         break
                     time.sleep(0.5)
@@ -67,7 +70,7 @@ def one(robot, mode, seed, seconds, retries, tag, tidy=False):
     reached, by_policy = [], []
     if mode == "skills":
         for key, prompt in STAGES:
-            ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
+            ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)), key.endswith("_tight"))
             by_policy.append(bool(ok))
             if not ok:  # the program does it, from wherever the policy left things
                 if tidy:  # after screws that fell over and a fallen drill were set right by hand
@@ -79,7 +82,7 @@ def one(robot, mode, seed, seconds, retries, tag, tidy=False):
             reached.append(key)
     elif mode == "whole":
         start = robot.score()["sim_seconds"]
-        while robot.score()["sim_seconds"] - start < 6 * seconds and not robot.score()["success_now"]:
+        while robot.score()["sim_seconds"] - start < 8 * seconds and not robot.score()["success_now"]:
             robot.run_policy(WHOLE, 90, lambda: robot.score()["success_now"])
         reached = [k for k, _ in STAGES if robot.score()["stages"].get(k)]
     else:
@@ -90,7 +93,7 @@ def one(robot, mode, seed, seconds, retries, tag, tidy=False):
                     robot.call("plane_program", name=key)
                     ok = bool(robot.score()["stages"].get(key))
                 else:
-                    ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
+                    ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)), key.endswith("_tight"))
                 if ok:
                     break
             if not ok:
@@ -122,9 +125,9 @@ def main():
         rows.append(row)
         with open(out, "a") as f:
             f.write(json.dumps(row) + "\n")
-        print("layout %d: %s, %d of 6 steps, %.0f s" % (seed, "ASSEMBLED" if row["success"] else "not assembled", row["steps_done"], row["sim_seconds"]), flush=True)
+        print("layout %d: %s, %d of 8 steps, %.0f s" % (seed, "ASSEMBLED" if row["success"] else "not assembled", row["steps_done"], row["sim_seconds"]), flush=True)
     n = len(rows)
-    print("\n%s: %d of %d layouts assembled; steps reached on average %.1f of 6" % (tag, sum(r["success"] for r in rows), n, sum(r["steps_done"] for r in rows) / max(n, 1)))
+    print("\n%s: %d of %d layouts assembled; steps reached on average %.1f of 8" % (tag, sum(r["success"] for r in rows), n, sum(r["steps_done"] for r in rows) / max(n, 1)))
     for i, (key, _) in enumerate(STAGES):
         if args.mode == "skills":
             tried = [r["by_policy"][i] for r in rows if len(r["by_policy"]) > i]

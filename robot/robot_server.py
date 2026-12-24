@@ -184,10 +184,12 @@ class Robot:
         # is woken (not when it has only pictures to go by).
         at = job.get("goal_at")
         if at is not None and not job.get("told") and now.get(job.get("stage")):
-            if (self.world.grip < 0 and self.steps - at >= 12) or self.steps - at >= 80:
+            holds_on = str(job.get("stage")).endswith("_tight")  # after tightening the drill stays in the hand
+            if (self.world.grip < 0 and self.steps - at >= 12) or self.steps - at >= (20 if holds_on else 80):
                 job["told"] = True
                 if self.oracle:
-                    self._event("the goal of this step holds now and the hand has let go: stop the policy and check")
+                    self._event("the goal of this step holds now: stop the policy and check" if holds_on else
+                                "the goal of this step holds now and the hand has let go: stop the policy and check")
 
     def _event(self, text):
         with self.changed:

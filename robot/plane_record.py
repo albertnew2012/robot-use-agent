@@ -53,6 +53,35 @@ def after_repairs(state, action):
     return int(before[-1]) if before else 0
 
 
+BACK = "put the drill back in its stand"
+
+
+def drill_way_back(state, action):
+    """For an episode recorded when tightening a screw and putting the drill back were one step: the index at
+    which the way back begins, so that the episode can be divided into the two steps of today. 0: the screw was
+    tight already and all of it is the way back. len(action): there is no way back in it (a recording of today).
+    The drill is being pressed on the screw where the hand rests for a second with the drill in it, low and away
+    from where the drill is let go in the end; the way back begins when the hand is up again after that."""
+    n = len(action)
+    grip, width, z = action[:, 6], state[:, 6] - state[:, 7], state[:, 2]
+    holding = (grip > 0) & (width > 0.02)
+    opens = np.flatnonzero((grip[1:] < 0) & (grip[:-1] > 0)) + 1
+    if not len(opens) or not holding[:opens[-1]].any():
+        return n
+    let_go = int(opens[-1])
+    resting = holding & (np.abs(action[:, :6]).max(1) < 1e-6) & (z < 0.26) & (np.linalg.norm(state[:, :2] - state[let_go, :2], axis=1) > 0.08)
+    resting[let_go:] = False
+    run, pressed = 0, None
+    for i, here in enumerate(resting):
+        run = run + 1 if here else 0
+        if run >= 18:
+            pressed = i
+    if pressed is None:
+        return 0
+    up = np.flatnonzero(z[pressed:let_go] >= 0.285)
+    return int(pressed + up[0]) if len(up) else n
+
+
 class Recorder:
     def __init__(self, folder, seed=0, push=0.04, size=256):
         self.folder = pathlib.Path(folder)

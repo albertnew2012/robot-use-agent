@@ -2,7 +2,7 @@
 
     OMNI_KIT_ACCEPT_EULA=YES ~/isaaclab-env/bin/python train/record_plane_demos.py --seeds 0:40 --out data/plane/w0 --gpu 0
 
-One episode per stage (six per layout). A stage that the programs do not bring to its goal is not kept, and the
+One episode per stage (eight per layout). A stage that the programs do not bring to its goal is not kept, and the
 layout ends there. Before about two thirds of the stages the hand first does something else, unrecorded: it goes
 somewhere else (now and then closing on nothing), or it closes just above the part as after a grasp that missed.
 So the policy also learns to start from wherever an agent left the hand, and to try again after a miss.
@@ -44,7 +44,10 @@ for seed in range(first, last):
     whole = rng.random() < args.whole
     for key, prompt in PP.STAGES:
         kind = rng.random()
-        if kind < 0.45:  # start from somewhere else, now and then with the gripper closed on nothing
+        if key.endswith("_drill"):  # the drill is in the hand: now and then to somewhere else with it
+            if kind < 0.45:
+                m.move([rng.uniform(0.30, 0.60), rng.uniform(-0.25, 0.25), rng.uniform(0.22, 0.36)], rng.uniform(-0.7, 0.7), seconds=6)
+        elif kind < 0.45:  # start from somewhere else, now and then with the gripper closed on nothing
             m.move([rng.uniform(0.30, 0.60), rng.uniform(-0.25, 0.25), rng.uniform(0.16, 0.36)], rng.uniform(-0.7, 0.7), seconds=6)
             if rng.random() < 0.35:
                 m.gripper(True, 0.4)

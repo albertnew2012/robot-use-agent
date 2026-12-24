@@ -271,7 +271,7 @@ class PlaneWorld:
             j.GetJointEnabledAttr().Set(False)
         for c in self.collars.values():
             c.GetCollisionEnabledAttr().Set(True)
-        self.joined, self.sinking, self.drive_steps = set(), {}, {}
+        self.joined, self.sinking, self.drive_steps, self.drill_was_back = set(), {}, {}, False
         rack = np.array([lay["screw_rack"][0], lay["screw_rack"][1], 0.0])
         stand = lay["drill_stand"]
         poses = {n: (np.array([x, y, 0.0]), yaw_quat(a)) for n, (x, y, a) in lay.items()}
@@ -687,18 +687,26 @@ class PlaneWorld:
         """What the policy can be told."""
         import plane_programs as pp
 
-        return [sentence for _, sentence in pp.STAGES] + [pp.WHOLE]
+        return list(dict.fromkeys(sentence for _, sentence in pp.STAGES)) + [pp.WHOLE]
 
     def progress(self):
-        """Which stages of the assembly hold now."""
+        """Which stages of the assembly hold now. "The drill is back" after the tail screw stays true when the
+        drill is taken out again for the wing screw: it is noted once it has held."""
         import plane_programs as pp
 
-        return {key: bool(pp.stage_done(self, key)) for key, _ in pp.STAGES}
+        now = {key: bool(pp.stage_done(self, key)) for key, _ in pp.STAGES}
+        if now["tail_drill"]:
+            self.drill_was_back = True
+        now["tail_drill"] = bool(self.drill_was_back and self.tight("tail"))
+        return now
 
     def stage_of(self, prompt):
+        """The stage a sentence stands for. Two stages share "put the drill back": the first that does not hold."""
         import plane_programs as pp
 
-        return next((key for key, sentence in pp.STAGES if sentence == prompt.strip().lower().rstrip(".")), None)
+        keys = [key for key, sentence in pp.STAGES if sentence == prompt.strip().lower().rstrip(".")]
+        now = self.progress() if len(keys) > 1 else {}
+        return next((k for k in keys if not now.get(k)), keys[-1] if keys else None)
 
     def disturb(self, name):
         """For tests: knock a part a few centimetres aside."""

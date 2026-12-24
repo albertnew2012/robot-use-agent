@@ -141,7 +141,7 @@ def cap_take_off_wing() -> list:
 @mcp.tool()
 def cap_do_step(step: str) -> list:
     """Do one step of the assembly by program instead of by the policy. Only after the policy has failed at this
-    step twice. step: body, tail_screw, tail_tight, wing, wing_screw or wing_tight."""
+    step twice. step: body, tail_screw, tail_tight, tail_drill, wing, wing_screw, wing_tight or wing_drill."""
     return with_pictures(call("plane_program", name=step))
 
 

@@ -16,9 +16,12 @@ for i, tag in enumerate(tags):
     score = json.loads(lines[1])
     won = score["success_now"] or (score["success_ever"] and score.get("success_at_rest", False))
     part = folder / ("%02d.mp4" % i)
+    if "stages" in score:  # the toy airplane: how many of its eight steps hold
+        verdict = "ASSEMBLED" if score["success_now"] else "not assembled: %d of 8 steps hold" % sum(score["stages"].values())
+    else:
+        verdict = "SUCCESS" if won else "not solved"
     subprocess.run([sys.executable, "make_run_video.py", "runs/%s.jsonl" % tag, score["log"], str(part),
-                    "Simulator's verdict: %s" % ("SUCCESS" if won else "not solved"),
-                    "EPISODE %d / %d" % (i + 1, len(tags))], check=True)
+                    "Simulator's verdict: %s" % verdict, "EPISODE %d / %d" % (i + 1, len(tags))], check=True)
     parts.append(part)
 (folder / "list.txt").write_text("".join("file '%s'\n" % p.resolve() for p in parts))
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), "-c", "copy", out], check=True)
