@@ -549,14 +549,21 @@ def tug_wing(m):
     m.move([at[0], at[1], at[2] + 0.04], g)
     m.move(at, g, seconds=5, within=0.002, speed=0.35)
     m.gripper(True)
-    m.move([at[0], at[1], at[2] + 0.02], g, seconds=4, within=0.002, speed=0.2)
+    # Full pull: asked for a fifth of it, the arm does not lift the airplane at all (a small step ahead of where
+    # the hand is makes a small force, and the assembled airplane weighs half a kilogram).
+    m.move([at[0], at[1], at[2] + 0.02], g, seconds=4, within=0.002)
     m.wait(0.5)
     rise = {n: round(1000 * (m.pose(n)[0][2] - z)) for n, z in before.items()}
     m.move(at, g, seconds=4, within=0.002, speed=0.2)
     let_go(m)
-    came = [n for n in ("body", "wheel_base") if rise[n] >= 12]
-    verdict = "the whole airplane came up with the wing: it holds" if len(came) == 2 and rise["top_wing"] >= 12 else \
-        "NOT held together: came up with the wing: %s" % (came or "nothing")
+    # The arm lifts the assembled airplane by only a few millimetres; what counts is what came along with the wing.
+    came = [n for n in ("body", "wheel_base") if rise[n] >= 2 and rise[n] >= 0.6 * rise["top_wing"]]
+    if rise["top_wing"] < 2:
+        verdict = "could not pull: the wing did not come up (the knob was not in the gripper, or something holds the airplane down)"
+    elif len(came) == 2:
+        verdict = "the whole airplane came up with the wing: it holds"
+    else:
+        verdict = "NOT held together: came up with the wing: %s" % (came or "nothing")
     return dict(verdict=verdict, rise_mm=rise)
 
 
