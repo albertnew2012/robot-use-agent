@@ -110,7 +110,9 @@ class PlaneWorld:
         self.robot = Articulation(cfg)
         self.parts = {n: RigidObject(RigidObjectCfg(prim_path="/World/Parts/" + n, spawn=None)) for n in P.PARTS}
         lens = sim_utils.PinholeCameraCfg(focal_length=24.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.05, 4.0))
-        wide = sim_utils.PinholeCameraCfg(focal_length=18.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.05, 4.0))
+        old = os.environ.get("PLANE_CAMERAS") == "old"  # the first recordings (data/plane) had a narrower front view
+        wide = sim_utils.PinholeCameraCfg(focal_length=24.0 if old else 18.0, focus_distance=400.0, horizontal_aperture=20.955,
+                                          clipping_range=(0.05, 4.0))
         kinds = ["rgb", "distance_to_image_plane"]
         big = 512 if agent_cameras else 256
         self.cams = {
@@ -121,7 +123,8 @@ class PlaneWorld:
                 spawn=sim_utils.PinholeCameraCfg(focal_length=14.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.02, 3.0)),
                 # Beside the hand, looking at a point 5 cm beyond the fingertips: what is between and below the
                 # fingers is in the middle of the picture.
-                offset=CameraCfg.OffsetCfg(pos=(0.07, 0.0, 0.0), rot=(0.6916, -0.1471, -0.1471, 0.6916), convention="ros"))),
+                offset=CameraCfg.OffsetCfg(pos=(0.10, 0.0, -0.04), rot=(-0.70614, 0.03701, 0.03701, -0.70614), convention="ros") if old
+                else CameraCfg.OffsetCfg(pos=(0.07, 0.0, 0.0), rot=(0.6916, -0.1471, -0.1471, 0.6916), convention="ros"))),
         }
         self.views = {"agentview": ((1.12, 0.0, 0.80), (0.40, 0.0, 0.02))}
         if agent_cameras:
@@ -444,7 +447,16 @@ class PlaneWorld:
         return self._tcp()[1]
 
     def turn_to(self, quat):
-        return axis_angle(quat_mul(np.asarray(quat, dtype=float), quat_inv(self.hand_quat())))
+        """The turn that brings the hand to an orientation, as axis times angle. Normally the short way. A hand that
+        points down and has to turn about the vertical goes the long way round when the short way would run joint 7
+        (which turns against the hand, and stops at about 2.9) into its limit: there it would stay stuck."""
+        quat, now = np.asarray(quat, dtype=float), self.hand_quat()
+        short = axis_angle(quat_mul(quat, quat_inv(now)))
+        if abs(short[2]) > 0.3 and rotate(quat, [0, 0, 1.0])[2] < -0.95 and rotate(now, [0, 0, 1.0])[2] < -0.95:
+            joint, long = self.joints()[6], short[2] - math.copysign(2 * math.pi, short[2])
+            if abs(joint - long) < abs(joint - short[2]):
+                return np.array([short[0], short[1], long])
+        return short
 
     def joints(self):
         return self.robot.data.joint_pos[0, self.arm].numpy().astype(float)
@@ -514,7 +526,7 @@ class PlaneWorld:
                     where = "lying on the table"
             elif name == "drill":
                 stand = self._rel("drill", "drill_stand")[0]
-                if np.linalg.norm(stand[:2]) < 0.008 and abs(stand[2] - (P.STAND_TOP - P.DRILL_BIT)) < 0.006 and lean < 10:
+                if np.linalg.norm(stand[:2]) < 0.012 and abs(stand[2] - (P.STAND_TOP - P.DRILL_BIT)) < 0.006 and lean < 10:
                     where = "in the drill stand"
                 elif lean > 45:
                     where = "lying on the table"

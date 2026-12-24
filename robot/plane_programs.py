@@ -44,12 +44,13 @@ class DirectMover:
     def width(self):
         return self.world.observe()["gripper_width"]
 
-    def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False):
-        """passing: a point on the way, where it is enough to come near without settling."""
+    def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
+        """passing: a point on the way, where it is enough to come near without settling.
+        quat: any orientation of the hand, instead of pointing down with a turn of yaw."""
         w = self.world
         within, turned = (0.02, 0.2) if passing else (within, 0.03)
         self.yaw = self.yaw if yaw is None else yaw
-        quat, best, since = down_quat(self.yaw), 9.0, 0
+        quat, best, since = (down_quat(self.yaw) if quat is None else np.asarray(quat, dtype=float)), 9.0, 0
         for _ in range(int(seconds * w.hz)):
             pos, _ = w._tcp()
             error, turn = np.asarray(target, dtype=float) - pos, w.turn_to(quat)
@@ -91,10 +92,11 @@ class ServerMover:
     def width(self):
         return self.robot.status()["gripper_width"]
 
-    def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False):
+    def move(self, target, yaw=None, seconds=10.0, within=0.004, speed=1.0, passing=False, quat=None):
         self.yaw = self.yaw if yaw is None else yaw
         within, turned = (0.02, 0.2) if passing else (within, 0.03)
-        report = self.robot._primitive("move", seconds, target=[float(v) for v in target], quat=down_quat(self.yaw).tolist(),
+        quat = down_quat(self.yaw) if quat is None else np.asarray(quat, dtype=float)
+        report = self.robot._primitive("move", seconds, target=[float(v) for v in target], quat=quat.tolist(),
                                        within=within, turned=turned, speed=speed)
         return report["motion"]["reason"]
 
@@ -114,15 +116,32 @@ def frame(pose, offset):
     return pose[0] + rotate(pose[1], offset)
 
 
-def pick(m, name, turn=0.0):
+def wrist(yaw, place):
+    """About where joint 7 stands when the down-pointing hand has this turn at this place. Zero is its middle;
+    it stops at about 2.9 either way, and a hand asked to turn past that stays stuck."""
+    return wrap(0.785 - (yaw - math.atan2(place[1], place[0])))
+
+
+def easiest(turns, place):
+    """Of several turns of the hand that serve equally, the one that leaves the wrist nearest its middle."""
+    return min(turns, key=lambda g: abs(wrist(g, place)))
+
+
+def hand_yaw(m):
+    """The turn the hand really has (not the one it was last asked for)."""
+    return yaw_of(quat_mul_down(m.hand()[1]))
+
+
+def pick(m, name, turn=0.0, to=None):
     """Take hold of a part from above, where it is made to be held. Returns how it then sits in the hand.
-    turn: how far the part will be turned about the vertical before it is put down. Either finger may be on either
-    side, and of the two ways to take hold the one is chosen that keeps the wrist away from its limits."""
+    turn: how far the part will be turned about the vertical before it is put down, at the place `to`. Either
+    finger may be on either side, and of the two ways to take hold the one is chosen that keeps the wrist away
+    from its limits both here and there."""
     point, angle = P.GRASP[name]
     pose = m.pose(name)
     at = frame(pose, point)
     yaw = wrap(yaw_of(pose[1]) + math.radians(angle))
-    yaw = min((yaw, wrap(yaw + math.pi)), key=lambda g: max(abs(g), abs(g + turn)))
+    yaw = min((yaw, wrap(yaw + math.pi)), key=lambda g: max(abs(wrist(g, at)), abs(wrist(g + turn, at if to is None else to))))
     m.gripper(False, 0.3)
     here, _ = m.hand()
     if here[2] < TRAVEL - 0.03:
@@ -170,14 +189,14 @@ def let_go(m, up=0.10):
 
 def put_body(m):
     base = m.pose("wheel_base")
-    hold = pick(m, "body", wrap(yaw_of(base[1]) - yaw_of(m.pose("body")[1])))
+    hold = pick(m, "body", wrap(yaw_of(base[1]) - yaw_of(m.pose("body")[1])), base[0])
     carry_to(m, hold, frame(base, P.BODY_ON_BASE), yaw_of(base[1]))
     let_go(m)
 
 
 def put_wing(m):
     body = m.pose("body")
-    hold = pick(m, "top_wing", wrap(yaw_of(body[1]) - yaw_of(m.pose("top_wing")[1])))
+    hold = pick(m, "top_wing", wrap(yaw_of(body[1]) - yaw_of(m.pose("top_wing")[1])), body[0])
     carry_to(m, hold, frame(body, P.WING_ON_BODY), yaw_of(body[1]))
     let_go(m)
 
@@ -204,11 +223,6 @@ def hole_top(m, hole):
     return frame(body, [x, y, P.BODY_TOP + (P.WING_THICK if on else 0.0)]), yaw_of(body[1])
 
 
-def nearest_turn(now, wanted, period):
-    """The turn nearest to the present one among those that look the same as the wanted one."""
-    return now + wrap(wanted - now, period)
-
-
 def put_screw(m, hole):
     screw = free_screw(m)
     if screw is None:
@@ -216,7 +230,7 @@ def put_screw(m, hole):
     hold = pick(m, screw)
     top, yaw = hole_top(m, hole)
     # The fingers come down on the body's two sides: along the body they would meet the tail fin or the wing's knob.
-    turn = hold[1] + nearest_turn(m.yaw, yaw, math.pi)
+    turn = hold[1] + easiest((yaw, yaw + math.pi), top)
     carry_to(m, hold, top - np.array([0.0, 0.0, P.SCREW_SHAFT]), turn, above=0.075, last_speed=0.3)
     let_go(m, 0.08)
 
@@ -225,13 +239,15 @@ def tighten(m, hole):
     hold = pick(m, "drill")
     top, _ = hole_top(m, hole)
     head = top + np.array([0.0, 0.0, P.SCREW_SINK + 0.010])  # the head's top while the screw is not yet down
-    _, tip, g = carry_to(m, hold, head, hold[1] + m.yaw, above=0.02, last_speed=0.2, push=0.003)
+    here = hand_yaw(m)  # the drill is square: any quarter turn of the hand serves
+    _, tip, g = carry_to(m, hold, head, hold[1] + easiest([here + k * math.pi / 2 for k in (0, 1, -1, 2)], head),
+                         above=0.02, last_speed=0.2, push=0.003)
     m.wait(1.1)
     m.move([tip[0], tip[1], tip[2] - P.SCREW_SINK - 0.003], g, seconds=2.5, within=0.0015, speed=0.2)
     m.move([tip[0], tip[1], TRAVEL], g, seconds=5)
     hold = in_hand(m, "drill")  # pressing may have shifted it between the fingers
     stand = m.pose("drill_stand")
-    turn = nearest_turn(hold[1] + m.yaw, yaw_of(stand[1]), math.pi / 2)
+    turn = hold[1] + easiest([yaw_of(stand[1]) - hold[1] + k * math.pi / 2 for k in range(4)], stand[0])
     carry_to(m, hold, frame(stand, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT]), turn, above=0.04, last_speed=0.3)
     let_go(m)
 
@@ -239,11 +255,13 @@ def tighten(m, hole):
 def approach(m, name):
     """The open gripper above a part, turned as for taking it, or above a hole."""
     if name in ("tail_hole", "wing_hole"):
-        at, g = hole_top(m, name[:-5])[0], m.yaw
+        at, g = hole_top(m, name[:-5])[0], hand_yaw(m)
     else:
         point, angle = P.GRASP[name]
         pose = m.pose(name)
-        at, g = (frame(pose, point), wrap(yaw_of(pose[1]) + math.radians(angle), math.pi)) if upright(pose) else (pose[0], m.yaw)
+        at = frame(pose, point) if upright(pose) else pose[0]
+        g = yaw_of(pose[1]) + math.radians(angle)
+        g = easiest((g, g + math.pi), at) if upright(pose) else hand_yaw(m)
     m.gripper(False, 0.3)
     here, _ = m.hand()
     if here[2] < TRAVEL - 0.03:
@@ -293,8 +311,8 @@ def put_back(m, thing):
         others = [m.pose(s)[0][:2] for s in P.SCREWS if s != thing]
         holes = [frame(home, [x, 0.0, P.RACK_TOP - P.SCREW_SHAFT]) for x in P.RACK_HOLES]
         at = max(holes, key=lambda h: min(np.linalg.norm(h[:2] - o) for o in others))  # a hole no other screw is in
-    turn = hold[1] + nearest_turn(m.yaw, yaw_of(home[1]), math.pi) if thing != "drill" else \
-        nearest_turn(hold[1] + m.yaw, yaw_of(home[1]), math.pi / 2)
+    same = [yaw_of(home[1]) - (hold[1] if thing == "drill" else 0.0) + k * math.pi / (2 if thing == "drill" else 1) for k in range(4)]
+    turn = hold[1] + easiest(same, home[0])  # the hand's turn: along the rack's short side, or square to the cup
     carry_to(m, hold, at, turn, above=0.075 if thing != "drill" else 0.04, last_speed=0.3)
     let_go(m)
 
@@ -310,7 +328,7 @@ def clear(m, thing):
     axis = rotate(pose[1], [0, 0, 1.0])
     at = frame(pose, [0.0, 0.0, 0.075 if thing != "drill" else 0.080])  # the head of a screw, the middle of the drill
     at[2] = max(at[2], 0.007)
-    yaw = wrap(math.atan2(axis[1], axis[0]), math.pi)  # fingers across it
+    yaw = easiest((math.atan2(axis[1], axis[0]), math.atan2(axis[1], axis[0]) + math.pi), at)  # fingers across it
     m.gripper(False, 0.3)
     here, _ = m.hand()
     if here[2] < TRAVEL - 0.03:
@@ -323,10 +341,90 @@ def clear(m, thing):
     put_down(m)
 
 
+def turn_about(axis, angle):
+    """A turn by an angle about an axis, as a quaternion."""
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    return np.array([math.cos(angle / 2), *(axis * math.sin(angle / 2))])
+
+
+def reach_ok(yaw, x, y):
+    """Whether the wrist can turn the down-pointing hand this far at this place, with room to spare."""
+    return abs(wrist(yaw, (x, y))) < 2.5
+
+
+def stand_drill(m):
+    """The drill, lying on its side, back upright in its stand. It is taken near its top with the hand pointing
+    down, lifted, and the hand is tipped over until the drill hangs with its bit down; then it goes into the cup
+    from the side. If the drill lies with its top toward the robot it is first turned on the table."""
+    from plane_world import quat_mul
+
+    for _ in range(3):
+        pose = m.pose("drill")
+        if upright(pose):
+            return put_back(m, "drill")
+        axis = rotate(pose[1], [0, 0, 1.0])
+        lying = math.atan2(axis[1], axis[0])  # where its top points
+        at = frame(pose, [0.0, 0.0, 0.105])
+        at[2] = max(at[2], 0.012)
+        stand = m.pose("drill_stand")
+        out = math.atan2(stand[0][1], stand[0][0])  # away from the robot, at the stand
+        # The arm reaches the stand with a level hand only when the hand points to the left of "away from the robot"
+        # (measured: 45 to 180 degrees to the left work on both halves of the table, to the right none does).
+        side = out + math.radians(65)
+        m.gripper(False, 0.3)
+        here, _ = m.hand()
+        if here[2] < TRAVEL - 0.03:
+            m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+        if not reach_ok(lying, at[0], at[1]):  # turn it on the table by a quarter, and look again
+            g = wrap(lying + math.pi)
+            m.move([at[0], at[1], TRAVEL], g, passing=True)
+            m.move(at, g, seconds=6, within=0.002, speed=0.35)
+            m.gripper(True)
+            m.move([at[0], at[1], 0.10], g, seconds=4)
+            m.move([at[0], at[1], 0.10], wrap(g + (math.pi / 2 if reach_ok(g + math.pi / 2, at[0], at[1]) else -math.pi / 2)), seconds=5)
+            m.move([at[0], at[1], at[2] + 0.003], seconds=4, within=0.002, speed=0.3)
+            let_go(m)
+            continue
+        m.move([at[0], at[1], TRAVEL], lying, passing=True)
+        m.move([at[0], at[1], at[2] + 0.04], lying, within=0.006)
+        m.move(at, lying, seconds=6, within=0.002, speed=0.35)
+        m.gripper(True)
+        m.move([at[0], at[1], TRAVEL], lying, seconds=6, within=0.01)
+        # To a roomy spot further out, turning the hand so that its x points where the cup will be entered from.
+        # The turn goes in parts through "straight ahead", never the short way round behind the wrist's limit.
+        roomy = np.array([0.50 * math.cos(out), 0.50 * math.sin(out), 0.32])
+        hand, _ = m.hand()
+        a, b = wrap(lying - math.atan2(hand[1], hand[0])), wrap(side - out)
+        for part in (0.34, 0.67, 1.0):
+            spot = hand + part * (roomy - hand)
+            m.move(spot, math.atan2(spot[1], spot[0]) + a + part * (b - a), seconds=6, within=0.02)
+        m.move(roomy, side, seconds=5, within=0.01)
+        fingers = rotate(down_quat(side), [0.0, 1.0, 0.0])  # the line between the fingers
+        for part in (0.25, 0.5, 0.75, 1.0):  # tip the hand over, about that line, in four parts
+            m.move(roomy, quat=quat_mul(turn_about(fingers, part * math.pi / 2), down_quat(side)), seconds=5, within=0.01)
+        level = quat_mul(turn_about(fingers, math.pi / 2), down_quat(side))
+        for height, speed, within in ((0.07, 1.0, 0.006), (0.0, 0.3, 0.002)):  # over the cup, then down into it
+            hand, _ = m.hand()
+            tip = m.pose("drill")[0]
+            goal = frame(stand, [0.0, 0.0, P.STAND_TOP - P.DRILL_BIT + height]) + (hand - tip)
+            if height:
+                m.move([goal[0], goal[1], hand[2]], quat=level, seconds=6, within=0.006)
+            m.move(goal, quat=level, seconds=6, within=within, speed=speed)
+        m.gripper(False)
+        hand, _ = m.hand()
+        m.move(hand - 0.08 * np.array([math.cos(side), math.sin(side), 0.0]), quat=level, seconds=4, within=0.01)
+        hand, _ = m.hand()
+        m.move([hand[0], hand[1], TRAVEL], quat=level, seconds=5, within=0.02)
+        for part in (0.5, 0.0):  # the hand back to pointing down
+            m.move([hand[0], hand[1], TRAVEL], quat=quat_mul(turn_about(fingers, part * math.pi / 2), down_quat(side)), seconds=5, within=0.02)
+        return None if upright(m.pose("drill")) else "it did not end upright"
+    return "it could not be turned into reach"
+
+
 def take_off_wing(m):
     """The top wing from wherever it is to a free spot of the table, hole to the left as the robot sees it."""
     spot = free_spot(m, ((0.50, 0.58), (-0.32, 0.32)))
-    hold = pick(m, "top_wing", wrap(math.pi / 2 - yaw_of(m.pose("top_wing")[1])))
+    hold = pick(m, "top_wing", wrap(math.pi / 2 - yaw_of(m.pose("top_wing")[1])), spot)
     carry_to(m, hold, [spot[0], spot[1], 0.0], math.pi / 2, above=0.03)
     let_go(m)
 
@@ -335,7 +433,8 @@ def tug_wing(m):
     """Pull the top wing up two centimetres and see whether the airplane comes along."""
     point, angle = P.GRASP["top_wing"]
     pose = m.pose("top_wing")
-    at, g = frame(pose, point), wrap(yaw_of(pose[1]) + math.radians(angle), math.pi)
+    at = frame(pose, point)
+    g = easiest((yaw_of(pose[1]) + math.radians(angle), yaw_of(pose[1]) + math.radians(angle) + math.pi), at)
     before = {n: m.pose(n)[0][2] for n in ("top_wing", "body", "wheel_base")}
     m.gripper(False, 0.3)
     here, _ = m.hand()
@@ -362,6 +461,7 @@ PROGRAMS = {
     "tail_tight": lambda m: tighten(m, "tail"), "wing_tight": lambda m: tighten(m, "wing"),
 }
 REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "put_back": put_back, "clear": clear,
+           "stand_drill": lambda m, thing="": stand_drill(m),
            "take_off_wing": lambda m, thing="": take_off_wing(m), "tug_wing": lambda m, thing="": tug_wing(m)}
 
 

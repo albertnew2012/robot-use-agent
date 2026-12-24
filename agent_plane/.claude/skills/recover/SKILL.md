@@ -11,8 +11,7 @@ First repair the scene, then let the policy do the step again. You choose what t
    - A screw or the drill stands somewhere it does not belong: `cap_put_back` with its name.
    - A screw lies on its side: it cannot be stood up again. If it lies on the airplane or in the way, `cap_clear`
      with its name; otherwise leave it. Two of the four screws are spare: the policy takes another from the rack.
-   - The drill lies on its side: it cannot be stood up again, and without it nothing more can be tightened.
-     `cap_clear` it if it is in the way, and say plainly that the assembly cannot be finished.
+   - The drill lies on its side: `cap_stand_drill` stands it back in its stand. Then the step again.
    - The top wing is on the body BACKWARDS or not down between the ridges: `cap_take_off_wing`, then step 4 again.
    - The body is on the wheel base but not down in its tray: step 1 again.
    - The arm is stretched, twisted or stuck and nothing else is wrong: `move_home`.

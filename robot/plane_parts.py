@@ -71,10 +71,11 @@ DRILL = [
     ("box", (0.031, 0.031, 0.012), (0.0, 0.0, DRILL_BIT + 0.006), ORANGE, False),
 ]
 RACK = plate(-0.065, 0.065, 0.022, 0.0, RACK_TOP, list(RACK_HOLES), 0.014, WOOD)
-STAND = (  # a block with a hole for the bit, and a rim around the foot of the drill so that it cannot fall over
-    plate(-0.030, 0.030, 0.030, 0.0, STAND_TOP, [0.0], 0.016, WOOD)
-    + [("box", (0.060, 0.009, 0.025), (0.0, s * 0.0255, STAND_TOP + 0.0125), WOOD, True) for s in (1, -1)]
-    + [("box", (0.009, 0.042, 0.025), (s * 0.0255, 0.0, STAND_TOP + 0.0125), WOOD, True) for s in (1, -1)]
+STAND = (  # a block with a hole for the bit, and a rim around the foot of the drill so that it cannot fall over.
+    # The cup is wide enough for the drill's square foot at any turn.
+    plate(-0.032, 0.032, 0.032, 0.0, STAND_TOP, [0.0], 0.016, WOOD)
+    + [("box", (0.064, 0.009, 0.025), (0.0, s * 0.0275, STAND_TOP + 0.0125), WOOD, True) for s in (1, -1)]
+    + [("box", (0.009, 0.046, 0.025), (s * 0.0275, 0.0, STAND_TOP + 0.0125), WOOD, True) for s in (1, -1)]
 )
 
 PARTS = {  # name: (shapes, mass in kg)
