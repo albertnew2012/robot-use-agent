@@ -8,6 +8,8 @@ Modes
   steps     the six sentences in order. The simulator's own state says when a step's goal holds, and then the
             next sentence is given; a step gets --seconds at most. No repairs; --retries N gives a failed step
             N more tries from wherever the last one left things.
+  skills    every step is tried once by the policy; a step it fails is then done by the scripted program, so that
+            the next step can be tried too. Tells which steps the policy can do. Needs the server's --free-programs.
   programs  the scripted programs instead of the policy: a check of the simulator, not a result.
 
 Results: one line per layout in runs/plane-MODE.jsonl, and a table at the end.
@@ -58,8 +60,20 @@ class Robot:
 
 def one(robot, mode, seed, seconds, retries, tag):
     robot.call("reset", seed=seed, run="%s-%d" % (tag, seed))
-    reached = []
-    if mode == "whole":
+    reached, by_policy = [], []
+    if mode == "skills":
+        for key, prompt in STAGES:
+            ok = robot.run_policy(prompt, seconds, lambda: bool(robot.score()["stages"].get(key)))
+            by_policy.append(bool(ok))
+            if not ok:  # tidy up and let the program do it
+                held = [n for n, t in robot.call("scene")["objects"].items() if t["where"] == "held by the gripper"]
+                if held:
+                    robot.call("plane_program", name="put_back" if held[0].startswith(("screw", "drill")) else "put_down", thing=held[0])
+                robot.call("plane_program", name=key)
+                if not robot.score()["stages"].get(key):
+                    break
+            reached.append(key)
+    elif mode == "whole":
         start = robot.score()["sim_seconds"]
         while robot.score()["sim_seconds"] - start < 6 * seconds and not robot.score()["success_now"]:
             robot.run_policy(WHOLE, 90, lambda: robot.score()["success_now"])
@@ -79,13 +93,13 @@ def one(robot, mode, seed, seconds, retries, tag):
                 break
             reached.append(key)
     score = robot.score()
-    return dict(seed=seed, mode=mode, success=bool(score["success_now"]), reached=reached, steps_done=len(reached),
+    return dict(seed=seed, mode=mode, success=bool(score["success_now"]), reached=reached, steps_done=len(reached), by_policy=by_policy,
                 sim_seconds=score["sim_seconds"], policy_starts=score.get("policy_starts"), log=score["log"])
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["whole", "steps", "programs"], default="steps")
+    ap.add_argument("--mode", choices=["whole", "steps", "skills", "programs"], default="steps")
     ap.add_argument("--seeds", default="5000:5010", help="first:last, the last not included")
     ap.add_argument("--seconds", type=float, default=60, help="most seconds of policy for one step")
     ap.add_argument("--retries", type=int, default=0)
@@ -106,7 +120,11 @@ def main():
     n = len(rows)
     print("\n%s: %d of %d layouts assembled; steps reached on average %.1f of 6" % (tag, sum(r["success"] for r in rows), n, sum(r["steps_done"] for r in rows) / max(n, 1)))
     for i, (key, _) in enumerate(STAGES):
-        print("  step %d %-10s reached in %d of %d" % (i + 1, key, sum(r["steps_done"] > i for r in rows), n))
+        if args.mode == "skills":
+            tried = [r["by_policy"][i] for r in rows if len(r["by_policy"]) > i]
+            print("  step %d %-10s done by the policy in %d of %d tries" % (i + 1, key, sum(tried), len(tried)))
+        else:
+            print("  step %d %-10s reached in %d of %d" % (i + 1, key, sum(r["steps_done"] > i for r in rows), n))
 
 
 if __name__ == "__main__":

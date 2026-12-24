@@ -23,7 +23,8 @@ its white knob belongs toward the tail.
 
 ## Loop, for every step
 1. **Observe**: `check_assembly` once at the start. A step whose goal already holds is skipped.
-2. **Act**: `wam_act` with the sentence of the step.
+2. **Act**: `wam_act` with the sentence of the step. The policy starts from wherever the hand is: do not move
+   the hand first. (After a failure the `recover` skill says where to hand back from.)
 3. **Watch**: `watch` in spells of about 8 seconds. Look at the pictures and at `assembly` in every answer.
 4. **Stop**: as soon as the goal of the step holds, `stop_wam`. The policy does not stop by itself, and left
    running it may undo its own work. Also `stop_wam` at once when something goes wrong: an alert (DROPPED, MISSED,

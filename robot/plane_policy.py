@@ -32,20 +32,33 @@ class GrootPlanePolicy:
     REPLAN = 8  # actions carried out from each answer of 16
 
     def __init__(self, world, host, port, wait=60):
-        self.world = world
+        self.world, self.address = world, "ws://%s:%d" % (host, port)
+        self._connect(wait)
+        self.reset()
+
+    def _connect(self, wait=60):
         start = time.time()
         while True:
             try:
-                self.conn = websockets.sync.client.connect("ws://%s:%d" % (host, port), max_size=None)
-                break
+                self.conn = websockets.sync.client.connect(self.address, max_size=None)
+                return
             except OSError as e:
                 if time.time() - start > wait:
-                    raise RuntimeError("policy server not reachable on port %d: %s" % (port, e))
+                    raise RuntimeError("policy server not reachable at %s: %s" % (self.address, e))
                 time.sleep(1)
-        self.reset()
 
     def reset(self):
         self.prompt, self.plan = None, collections.deque()
+
+    def _ask(self, obs):
+        for again in (False, True):
+            try:
+                self.conn.send(msgpack.packb(obs, default=_pack, use_bin_type=True))
+                return msgpack.unpackb(self.conn.recv(timeout=60), object_hook=_unpack, raw=False)
+            except Exception:  # noqa: BLE001  the policy server was started anew (another checkpoint): connect again
+                if again:
+                    raise
+                self._connect()
 
     def action(self, prompt):
         if prompt != self.prompt:
@@ -54,9 +67,7 @@ class GrootPlanePolicy:
             w = self.world
             obs = {"observation/image": w.picture("agentview", 256), "observation/wrist_image": w.picture("wrist", 256),
                    "observation/state": w.state(), "prompt": prompt}
-            self.conn.send(msgpack.packb(obs, default=_pack, use_bin_type=True))
-            answer = msgpack.unpackb(self.conn.recv(timeout=60), object_hook=_unpack, raw=False)
-            self.plan.extend(np.asarray(answer["actions"])[: self.REPLAN])
+            self.plan.extend(np.asarray(self._ask(obs)["actions"])[: self.REPLAN])
         return self.plan.popleft()
 
 

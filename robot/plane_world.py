@@ -110,14 +110,18 @@ class PlaneWorld:
         self.robot = Articulation(cfg)
         self.parts = {n: RigidObject(RigidObjectCfg(prim_path="/World/Parts/" + n, spawn=None)) for n in P.PARTS}
         lens = sim_utils.PinholeCameraCfg(focal_length=24.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.05, 4.0))
+        wide = sim_utils.PinholeCameraCfg(focal_length=18.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.05, 4.0))
         kinds = ["rgb", "distance_to_image_plane"]
         big = 512 if agent_cameras else 256
         self.cams = {
-            "agentview": Camera(CameraCfg(prim_path="/World/Cams/agentview", height=big, width=big, data_types=kinds, spawn=lens)),
+            # Wide enough to keep the hand in the picture when it works at the table's edges.
+            "agentview": Camera(CameraCfg(prim_path="/World/Cams/agentview", height=big, width=big, data_types=kinds, spawn=wide)),
             "wrist": Camera(CameraCfg(
                 prim_path="/World/Robot/panda_hand/wrist_cam", height=256, width=256, data_types=["rgb"],
                 spawn=sim_utils.PinholeCameraCfg(focal_length=14.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.02, 3.0)),
-                offset=CameraCfg.OffsetCfg(pos=(0.10, 0.0, -0.04), rot=(-0.70614, 0.03701, 0.03701, -0.70614), convention="ros"))),
+                # Beside the hand, looking at a point 5 cm beyond the fingertips: what is between and below the
+                # fingers is in the middle of the picture.
+                offset=CameraCfg.OffsetCfg(pos=(0.07, 0.0, 0.0), rot=(0.6916, -0.1471, -0.1471, 0.6916), convention="ros"))),
         }
         self.views = {"agentview": ((1.12, 0.0, 0.80), (0.40, 0.0, 0.02))}
         if agent_cameras:

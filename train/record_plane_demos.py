@@ -3,8 +3,9 @@
     OMNI_KIT_ACCEPT_EULA=YES ~/isaaclab-env/bin/python train/record_plane_demos.py --seeds 0:40 --out data/plane/w0 --gpu 0
 
 One episode per stage (six per layout). A stage that the programs do not bring to its goal is not kept, and the
-layout ends there. Before about half of the stages the hand first goes somewhere else, unrecorded, so that the
-policy also learns to start from wherever an agent left the hand.
+layout ends there. Before about two thirds of the stages the hand first does something else, unrecorded: it goes
+somewhere else (now and then closing on nothing), or it closes just above the part as after a grasp that missed.
+So the policy also learns to start from wherever an agent left the hand, and to try again after a miss.
 
 One layout in five is recorded under one sentence for the whole assembly instead of a sentence per stage, and
 without the still second at the end of a stage: for a policy that has to find the next step by itself.
@@ -28,6 +29,7 @@ args = ap.parse_args()
 import numpy as np  # noqa: E402
 from plane_world import PlaneWorld  # noqa: E402  (starts Isaac Sim)
 
+import plane_parts as P  # noqa: E402
 import plane_programs as PP  # noqa: E402
 from plane_record import Recorder  # noqa: E402
 
@@ -41,8 +43,19 @@ for seed in range(first, last):
     m, start, done = PP.DirectMover(world), time.time(), []
     whole = rng.random() < args.whole
     for key, prompt in PP.STAGES:
-        if rng.random() < 0.5:  # start from somewhere else
+        kind = rng.random()
+        if kind < 0.45:  # start from somewhere else, now and then with the gripper closed on nothing
             m.move([rng.uniform(0.30, 0.60), rng.uniform(-0.25, 0.25), rng.uniform(0.16, 0.36)], rng.uniform(-0.7, 0.7), seconds=6)
+            if rng.random() < 0.35:
+                m.gripper(True, 0.4)
+        elif kind < 0.65:  # start as after a grasp that missed: closed on nothing just above the part of this step
+            part = {"body": "body", "wing": "top_wing"}.get(key) or ("drill" if key.endswith("tight") else PP.free_screw(m))
+            pose = m.pose(part)
+            at = PP.frame(pose, P.GRASP[part][0]) + np.array([rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03), 0.065 if part == "drill" else 0.035])
+            m.move([at[0], at[1], PP.TRAVEL], rng.uniform(-0.7, 0.7), seconds=6, passing=True)
+            m.move(at, seconds=5)
+            m.gripper(True, 0.4)
+            m.move(at + np.array([0.0, 0.0, rng.uniform(0.0, 0.08)]), seconds=3)
         rec.start(PP.WHOLE if whole else prompt, key, seed)
         world.recorder = rec
         try:
