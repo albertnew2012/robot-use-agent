@@ -308,27 +308,34 @@ cut off at random are not counted):
 | 4 | base demos only, 40000 steps | 83 | 20 of 28 | 23 of 31 | 1 of 59 | | 12 of 27 | 18 of 24 | 10 of 55 | |
 | 5 | + rounds 1 to 4, eight steps | 47 | 26 of 39 | 34 of 38 | 32 of 38 | 38 of 43 | 14 of 32 | 28 of 35 | 35 of 40 | 39 of 41 |
 | 6 | + rounds 1 to 5 (`small_v5`) | 135 | 60 of 95 | 86 of 106 | 78 of 113 | 119 of 125 | 46 of 110 | 87 of 109 | 87 of 102 | 118 of 122 |
+| 7 | + rounds 1 to 6 (`small_v6`) | 135 | 67 of 101 | 97 of 109 | 96 of 112 | 121 of 126 | 63 of 104 | 95 of 111 | 98 of 105 | 121 of 122 |
 
 The rounds differ in more than the policy: the body and wing rule came before round 2, the screw rule before
 round 3 (8 mm) and round 4 (12 mm), the drill rules and the eight steps before round 5. So the table shows the
 whole system getting there, not the policy alone. Rounds 1 to 4 gave 644 takeover episodes, round 5 another 136,
-round 6 another 393. Rounds 5 and 6 ran under the same rules, on different layouts, and the newer policy's rates
-are no higher: the top wing stays the weak step (14 of 32, then 46 of 110).
+round 6 another 393, round 7 another 312. Rounds 5 to 7 ran under the same rules, on different layouts. From
+round 5 to round 6 the rates did not rise; in round 7 most did, the top wing from 46 of 110 to 63 of 104.
 
-### One more round after the evaluation: `small_v6`
+### Two more rounds after the evaluation: `small_v6` and `small_v7`
 
-Round 6 was recorded with `small_v5` after the evaluation above, and `small_v6` was trained from `small_v5` on
-everything up to round 6 (2591 episodes, 20000 more steps). The same twenty layouts, no agent:
+Rounds 6 and 7 were recorded after the evaluation above, each with the newest policy, and the policy was trained
+on from the one before with the new episodes added (20000 steps each). The same twenty layouts, no agent:
 
 | Policy | Trained on | Alone: assembled | Alone: steps that hold, of 8 | First tries that reach the goal (script row) | Top wing, first try |
 |---|---|---|---|---|---|
-| `small_v5` | base + rounds 1 to 5 | 4 of 20 | 3.2 | 131 of 160 | 9 of 20 |
-| `small_v6` | base + rounds 1 to 6 | 6 of 20 | 4.0 | 144 of 160 | 13 of 20 |
+| `small_v5` | base + rounds 1 to 5, 2225 episodes | 4 of 20 | 3.2 | 131 of 160 | 9 of 20 |
+| `small_v6` | + round 6, 2591 episodes | 6 of 20 | 4.0 | 144 of 160 | 13 of 20 |
+| `small_v7` | + round 7, 2885 episodes | 13 of 20 | 5.8 | 145 of 160 | 17 of 20 |
 
-Twenty layouts are few: 6 against 4 airplanes is within what chance gives, and the two policies assembled
-different layouts (only 5106 is in both lists). The first tries are the steadier number, 90 percent against
-82. Eight steps at 90 percent each still come to about four airplanes in ten, so a policy of this kind needs
-its supervisor for a long while yet. The agent runs above were made with `small_v5` and were not repeated.
+- **The steady number is the first tries: 82, 90 and 91 percent.** Round 6 lifted the policy clearly; round 7
+  mostly the top wing, which was the weak step.
+- **The count of whole airplanes swings.** Eight steps at 90 percent each come to about 9 airplanes in 20 for
+  both `small_v6` and `small_v7`; 6 was an unlucky draw and 13 a lucky one. The same policy on the same layout
+  does not do the same thing twice (the simulation is not repeatable to the last digit): on layout 5115
+  `small_v7` failed the first step in one run and did it in the other.
+- **Five layouts (5115 to 5119) are hard for every policy**: one airplane in fifteen tries across the three.
+- A policy at nine steps in ten still loses more than half its airplanes without a supervisor. The agent runs
+  above were made with `small_v5` and were not repeated with the newer policies.
 
 ## Run it
 
