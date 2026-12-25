@@ -350,6 +350,14 @@ wing 5 cm without holding it, is paused with the alert PUSHED. The limits come f
 the small policy the rack never moved more than 1.2 cm and the wheel base 3.4 cm in a whole run, under GR00T
 23 cm and 7 cm.
 
+With the guard on, the fixed script behind GR00T assembled 9 of the same 10 layouts (7 without). How much of
+that is the guard's doing is less than it looks. It fired three times (a body and two top wings pushed 5 cm),
+and one of those was on layout 5108, which had been lost to a body pushed out of reach. But the screw rack was
+not dragged at all in this second run, so the two layouts lost to it before came through by the luck of the
+draw. The one lost this time (5105): while trying to tighten the wing screw GR00T knocked the seated wing off
+its seat, by a little less than the guard's 5 cm, and the screw came out; a script that does one step at a
+time does not go back to redo an earlier one. GR00T's first tries in this run: 27 of 79.
+
 The curve is still rising, and at 16 percent of NVIDIA's own fine-tuning budget for LIBERO. `train/plane_to_lerobot.py`
 writes the recordings as a GR00T dataset with the same filters as the small policy's trainer;
 `checkpoints/plane_v3/checkpoint-50000` is the model of the last row.
