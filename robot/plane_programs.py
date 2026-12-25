@@ -417,23 +417,29 @@ def clear(m, thing):
     It stays lying; this only gets it out of the way."""
     if thing not in P.SCREWS + ("drill",):
         return "only for a screw or the drill"
-    pose = m.pose(thing)
-    if upright(pose):
-        return "it stands upright: use put_back"
-    axis = rotate(pose[1], [0, 0, 1.0])
-    at = frame(pose, [0.0, 0.0, 0.075 if thing != "drill" else 0.080])  # the head of a screw, the middle of the drill
-    at[2] = max(at[2], 0.007)
-    yaw = easiest((math.atan2(axis[1], axis[0]), math.atan2(axis[1], axis[0]) + math.pi), at)  # fingers across it
+    for attempt in range(2):  # it can slip out of the fingers on the way up, and then lies somewhere else
+        pose = m.pose(thing)
+        if upright(pose):
+            return "it stands upright: use put_back"
+        axis = rotate(pose[1], [0, 0, 1.0])
+        at = frame(pose, [0.0, 0.0, 0.075 if thing != "drill" else 0.080])  # the head of a screw, the middle of the drill
+        at[2] = max(at[2], 0.007)
+        yaw = easiest((math.atan2(axis[1], axis[0]), math.atan2(axis[1], axis[0]) + math.pi), at)  # fingers across it
+        m.gripper(False, 0.3)
+        here, _ = m.hand()
+        if here[2] < TRAVEL - 0.03:
+            m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+        m.move([at[0], at[1], TRAVEL], yaw, passing=True)
+        m.move([at[0], at[1], at[2] + 0.04], yaw, within=0.006)
+        m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
+        m.gripper(True)
+        m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
+        if m.held() == thing:
+            put_down(m)
+            return None
     m.gripper(False, 0.3)
-    here, _ = m.hand()
-    if here[2] < TRAVEL - 0.03:
-        m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
-    m.move([at[0], at[1], TRAVEL], yaw, passing=True)
-    m.move([at[0], at[1], at[2] + 0.04], yaw, within=0.006)
-    m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
-    m.gripper(True)
-    m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
-    put_down(m)
+    return "could not take the %s: it slipped out of the gripper twice and now lies at x %.2f, y %.2f" % (
+        thing.replace("_", " "), m.pose(thing)[0][0], m.pose(thing)[0][1])
 
 
 def turn_about(axis, angle):
@@ -595,7 +601,7 @@ def in_the_way(m, key):
     """Screws that are where this step needs room: one that lies or stands on the airplane without being down in a
     hole (its foot or its head over the body), and, before the top wing goes on, one in the wing hole. A tightened
     screw cannot be moved and is not listed."""
-    body, out = m.pose("body"), []
+    body, base, out = m.pose("body"), m.pose("wheel_base"), []
     for s in P.SCREWS:
         hole, pose = m.hole(s), m.pose(s)
         if hole:
@@ -605,6 +611,12 @@ def in_the_way(m, key):
         for end in (0.0, P.SCREW_HEAD_TOP):
             rel = rotate(quat_inv(body[1]), frame(pose, [0.0, 0.0, end]) - body[0])
             if -0.11 < rel[0] < 0.09 and abs(rel[1]) < 0.04 and rel[2] > P.BODY_TOP - 0.02:
+                out.append(s)
+                break
+            # Before the body goes on: a screw in the wheel base's tray, where the body has to sit. (Seen: a screw
+            # that fell into the tray, and the body put down on top of it.)
+            on_base = rotate(quat_inv(base[1]), frame(pose, [0.0, 0.0, end]) - base[0])
+            if key == "body" and -0.115 < on_base[0] < 0.095 and abs(on_base[1]) < 0.04 and on_base[2] > 0.02:
                 out.append(s)
                 break
     return out

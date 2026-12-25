@@ -11,8 +11,8 @@ First repair the scene, then let the policy do the step again. You choose what t
      a tightening step that reached its goal: there the drill belongs in the gripper, and step 4 or 8 is next.)
    - The gripper holds the body or the top wing and the step went wrong: `cap_put_down`.
    - A screw or the drill stands somewhere it does not belong: `cap_put_back` with its name.
-   - A screw lies on its side: it cannot be stood up again. If it lies on the airplane or in the way, `cap_clear`
-     with its name; otherwise leave it. Two of the four screws are spare: the policy takes another from the rack.
+   - A screw lies on its side: it cannot be stood up again. If it lies on the airplane, on the wheel base or in
+     the way, `cap_clear` with its name, and measure again to see that it is gone; otherwise leave it. Two of the four screws are spare: the policy takes another from the rack.
    - The drill lies on its side: `cap_stand_drill` stands it back in its stand. If that fails because the drill
      lies against another part, `cap_clear` it to a free spot and `cap_stand_drill` once more. Then the step again.
    - The top wing is on the body BACKWARDS or not down between the ridges: `cap_take_off_wing`, then step 5 again.

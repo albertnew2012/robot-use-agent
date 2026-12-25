@@ -637,8 +637,8 @@ class Robot:
 
         return self._on_sim(fresh)
 
-    def disturb(self, name):  # for you, not the agent: nudge an object mid-run
-        return {"moved": self._on_sim(lambda: self.world.disturb(name))}
+    def disturb(self, name, **how):  # for you, not the agent: nudge an object mid-run (plane: or put it somewhere)
+        return {"moved": self._on_sim(lambda: self.world.disturb(name, **how))}
 
 
 # Programs repair what the policy got wrong, so it has to have tried first.
