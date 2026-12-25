@@ -185,7 +185,10 @@ How much of that is earned:
 - **The simulator's depth has no noise.** With noise added to every pixel of the depth picture, the count of wrong
   answers among 610 of the moments goes 3 (1 mm), 16 (2 mm), 94 (4 mm), 237 (8 mm). They are steps that hold
   reported as not holding: the parts let go in the wrong place and the screws not driven down stay right at
-  every level (29 of 29, 8 of 8). So noise makes the agent do steps again, not skip them.
+  every level (29 of 29, 8 of 8). So noise makes the agent do steps again, not skip them. With a median
+  filter of 5 by 5 pixels run over the depth picture first, as one would with a real depth camera, the wrong
+  answers among all 634 moments are 7 without noise (the filter rounds off the screws' heads), 7 at 2 mm,
+  none at 4 mm and 2 at 8 mm. The filter is an option (`measure(view, smooth=5)`) and was off in the agent runs.
 - **It needs a toy.** Flat colours, known drawings, one camera straight above, nothing in the way. It is a
   stand-in for the kind of perception a real cell would have, sized to this scene.
 
@@ -424,6 +427,26 @@ Isaac Lab 2.3.2 with Isaac Sim 5.1 in `~/isaaclab-env`; the repo's own `.venv` f
     python3 eval/plane_agent.py "runs/agent-51*.txt"          # what the agent did in each run
     python3 eval/plane_failures.py "runs/skills-51*"          # how the policy's failed tries ended
 
+Without the simulator's description (the server hides the scene and pauses the policy when the gripper lets go):
+
+    ./run_plane.sh --seed 5100 --policy small:checkpoints/small_v5/policy.pt --port 8910 --no-oracle
+    PORT=8910 AGENT_DIR=agent_plane_pictures LIMIT=1500 ./run_plane_case.sh 5100 pict-5100     # Qwen's eyes only
+    PORT=8910 AGENT_DIR=agent_plane_sight LIMIT=1500 ./run_plane_case.sh 5100 sight-5100       # the depth camera's measurement
+    python3 eval/plane_verdicts.py "runs/sight-51*.frames"    # each go-on and try-again decision against the true scene
+
+    # the two tests of seeing: the model on pictures, the measurement on the camera's data
+    python3 eval/plane_probe.py make --seeds 5200:5240 --url http://127.0.0.1:8910     # pictures with the truth
+    python3 eval/plane_probe.py ask                           # Qwen's answers            ->  runs/probe-paused.jsonl
+    python3 eval/plane_probe.py sight --seeds 5200:5240 --url http://127.0.0.1:8910 --tag sight
+    ~/isaaclab-env/bin/python eval/plane_sight_check.py --noise 0,2,4 --smooth 5       # again, without the simulator
+
+GR00T N1.7 as the policy (its server from `~/Desktop/Isaac-GR00T`, 7 GB; `--guard` pauses a policy that shoves
+the rack, the stand, the wheel base or a loose part across the table):
+
+    CUDA_VISIBLE_DEVICES=0 ~/Desktop/Isaac-GR00T/.venv/bin/python robot/groot_server.py --model checkpoints/plane_v3/checkpoint-50000 --port 8000
+    ./run_plane.sh --seed 5100 --policy groot --policy-port 8000 --guard
+    LIMIT=3000 ./run_plane_case.sh 5100 gragent-5100
+
 Making the policy:
 
     train/record_all.sh 2000 40 4 data/plane2                 # scripted demonstrations: 160 layouts, four simulators
@@ -447,7 +470,11 @@ machine.
 | [robot/small_policy.py](robot/small_policy.py), [train/train_small.py](train/train_small.py) | the small policy and its training |
 | [robot/plane_record.py](robot/plane_record.py), [train/record_plane_demos.py](train/record_plane_demos.py), [train/record_plane_fixes.py](train/record_plane_fixes.py) | recording: scripted demonstrations, takeovers, and what is left out of them for training |
 | [train/plane_to_lerobot.py](train/plane_to_lerobot.py), [train/finetune_groot_24gb.py](train/finetune_groot_24gb.py) | the same recordings as a GR00T dataset; fine-tuning GR00T N1.7 on a 24 GB card |
+| [robot/plane_sight.py](robot/plane_sight.py) | the measurement: the top camera's colours and depth turned into where each part is and which steps hold |
 | [mcp_plane.py](mcp_plane.py), [agent_plane/](agent_plane/) | the agent's tools, its guide and its recovery skill |
+| [agent_plane_pictures/](agent_plane_pictures/), [agent_plane_sight/](agent_plane_sight/) | the same for the agent that is not told the scene: with pictures only, and with the measurement |
 | [eval/plane_eval.py](eval/plane_eval.py), [eval/plane_table.py](eval/plane_table.py), [eval/plane_rounds.py](eval/plane_rounds.py) | runs without an agent, the results table, and the table of takeover rounds |
 | [eval/plane_agent.py](eval/plane_agent.py), [eval/plane_failures.py](eval/plane_failures.py) | what the agent did in each run; how the policy's failed tries ended |
+| [eval/plane_verdicts.py](eval/plane_verdicts.py) | each of the agent's decisions to go on or to try again, held against where the parts really were |
+| [eval/plane_probe.py](eval/plane_probe.py), [eval/plane_sight_check.py](eval/plane_sight_check.py) | the two tests of seeing: Qwen on pictures, the measurement on the camera's data (and under depth noise) |
 | [run_plane.sh](run_plane.sh), [run_plane_case.sh](run_plane_case.sh) | the simulator behind the robot server; one layout with the agent |

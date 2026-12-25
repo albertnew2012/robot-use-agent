@@ -102,7 +102,14 @@ class Robot:
             action = np.append(np.zeros(6), self.grip)
         elif job["kind"] == "joints":
             goal, now = np.array(job["joints"]), world.joints()
-            if np.abs(goal - now).max() < 0.02:
+            # "within": how near is near enough. The simulator stands still between motions, so an arm that is let
+            # off 0.02 rad short stays there: 7 to 9 mm at the hand, enough to put the policy off (seen on its
+            # first step after the arm had swung aside and back). Going home asks for 0.003 rad, and takes what it
+            # gets once the arm has come to rest.
+            off = np.abs(goal - now).max()
+            job["calm"] = job.get("calm", 0) + 1 if "was" in job and np.abs(now - job["was"]).max() < 2e-4 else 0
+            job["was"] = now
+            if off < job.get("within", 0.02) or (off < 0.02 and job["calm"] >= 10):
                 return self._finish("reached")
             # Lead the arm by a bounded amount, so that it moves at up to about 1 rad/s.
             job["lead"] = job.get("lead", now) + np.clip(goal - job.get("lead", now), -0.05, 0.05)
@@ -427,7 +434,7 @@ class Robot:
             if far and min(far.values()) < 0.03:
                 screw["name"] = min(far, key=far.get)
                 free.discard(screw["name"])
-        self._primitive("joints", 6.0, joints=home.tolist())
+        self._primitive("joints", 6.0, joints=home.tolist(), within=0.003)
         return report
 
     def scene(self):
@@ -530,7 +537,7 @@ class Robot:
                 return self.status()
         x, y, z = self.status()["eef_position"]
         self._primitive("move", 4.0, target=[x, y, max(z, float(self.world.start_position[2]))])  # up first
-        return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist())
+        return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist(), within=0.003)
 
     def approach(self, name):
         """Open, go to travel height, straighten the gripper and stop above an object. A drawer is approached from
