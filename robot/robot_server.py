@@ -32,6 +32,7 @@ class Robot:
         self.make_world, self.hz, self.oracle, self.record = make_world, hz, oracle, record
         self.use_curobo, self.arm_planner = curobo, None
         self.free_programs = False  # True: assembly steps may be done by program without the policy trying first
+        self.drill_signal = False  # with oracle off: the drill itself reports a screw it has driven down
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
@@ -165,6 +166,15 @@ class Robot:
                 self._event("DROPPED: the gripper was holding something and is now closed on nothing")
             else:
                 self._event("MISSED: the gripper closed on nothing")
+        if not self.oracle and hasattr(self.world, "progress"):
+            # Without the simulator's description nobody tells the agent that a goal holds. What the robot's own
+            # body knows is that the fingers held something and have opened: the policy is paused there, for the
+            # agent to look. It happens after a part was put in place and after one was let go anywhere else.
+            job["had"] = job.get("had", False) or job["held_steps"] >= 20
+            job["open_steps"] = job.get("open_steps", 0) + 1 if (job["had"] and not closed) else 0
+            if job["open_steps"] == 12:
+                self._event("LET GO: the gripper held something and has opened: the policy has been paused. Look at what it did")
+                self._finish("let go")
 
     def _stages(self, job):
         """An assembly in stages: note who brought each stage to its goal, and wake the agent when the stage that
@@ -187,6 +197,10 @@ class Robot:
             holds_on = str(job.get("stage")).endswith("_tight")  # after tightening the drill stays in the hand
             if (self.world.grip < 0 and self.steps - at >= 12) or self.steps - at >= (20 if holds_on else 80):
                 job["told"] = True
+                if not self.oracle and self.drill_signal and holds_on:
+                    # What a power screwdriver knows by itself: it has driven a screw down.
+                    self._event("SCREW DRIVEN: the drill felt a screw go down: the policy has been paused, the drill is still in the hand")
+                    self._finish("screw driven")
                 if self.oracle:
                     # The policy is stopped here, by the server. Left to the agent, it ran on for the ten seconds
                     # and more that the language model takes to answer, and in that time took further screws out
@@ -258,6 +272,8 @@ class Robot:
 
     def task(self):
         how = "cameras: use look_for" if hasattr(self.world, "marked") else "simulator ground truth"
+        if not self.oracle and hasattr(self.world, "progress"):
+            return {"task": self.world.task, "scene_description": "off: you have the pictures, the gripper and the alerts"}
         return {"task": self.world.task, "object_localisation": how if self.oracle else "off"}
 
     def images(self):
@@ -362,6 +378,20 @@ class Robot:
         if not hasattr(self.world, "describe"):
             return {"error": "not available in this world; use locate"}
         return self._on_sim(self.world.describe)
+
+    def places(self):
+        """For runs without the scene description: the parts by name with their place on the table to the centimetre,
+        as a detector on the camera above would give them. No heights and nothing about what is in what: the
+        programs need the names, and the agent is to judge the assembly from the pictures."""
+        if not hasattr(self.world, "progress"):
+            return {"error": "not available in this world"}
+        import plane_parts as P
+
+        def read():
+            names = ("wheel_base", "body", "top_wing") + P.SCREWS + ("drill", "screw_rack", "drill_stand")
+            return {name: [round(float(v), 2) for v in self.world.pose(name)[0][:2]] for name in names}
+
+        return {"seen_from_above": self._on_sim(read)}
 
     def look(self, things):
         """Camera mode: find things by description, and give each a name to refer to it by."""
@@ -510,6 +540,10 @@ class Robot:
         if not (0.20 < here[0] < 0.66 and abs(here[1]) < 0.36 and here[2] < 0.42):
             self.home()
         mover = pp.ServerMover(self)
+        if thing == "held":  # "what the gripper holds", for an agent that cannot tell the four screws apart
+            thing = mover.held() or ""
+            if not thing:
+                return dict(self.status(), note="the gripper holds nothing")
         if name in pp.PROGRAMS:
             if self.tries.get(name, 0) < 2 and not self.free_programs:
                 return {"error": "the policy has tried this step %d time(s); a program does a step only after two tries" % self.tries.get(name, 0)}
@@ -518,6 +552,11 @@ class Robot:
             note = pp.REPAIRS[name](mover, thing)
         else:
             return {"error": "unknown program", "programs": sorted(pp.PROGRAMS) + sorted(pp.REPAIRS)}
+        if not self.oracle:
+            # Pictures only: no description of the scene, and the tug says what the hand felt, not what came up.
+            if isinstance(note, dict) and "lifted_g" in note:
+                note = {"felt": "the hand lifted about %d g" % note["lifted_g"]}
+            return dict(self.status(), note=note)
         return dict(self.status(), note=note, scene=self.scene())
 
     def tidy(self):  # for tests, not the agent: what a person at the table would set right by hand
@@ -563,7 +602,7 @@ class Robot:
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved", "plane_program"}
 AGENT_METHODS = {"task", "status", "images", "close_ups", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
-                 "home", "scene", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
+                 "home", "scene", "places", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs", "plane_program"}
 
 
@@ -595,7 +634,7 @@ def serve(robot, port):
                 method, args = body["method"], body.get("args", {})
                 if method not in AGENT_METHODS | {"disturb", "reset", "tidy"}:
                     return self._send(404, {"error": "unknown method"})
-                if method not in ("images", "status", "watch", "scene", "marked", "close_ups"):
+                if method not in ("images", "status", "watch", "scene", "places", "marked", "close_ups"):
                     robot._log({"call": method, "args": args})
                 if method in PROGRAMS and not robot.policy_tried and not robot.free_programs:
                     return self._send(200, {"error": "the policy has not tried yet; start it with wam_act first"})
@@ -631,6 +670,7 @@ def main():
     ap.add_argument("--gpu", type=int, default=0, help="plane only: the card Isaac Sim draws on")
     ap.add_argument("--no-agent-cameras", action="store_true", help="plane only: only the two cameras of the policy")
     ap.add_argument("--free-programs", action="store_true", help="for tests: programs may run before the policy has tried")
+    ap.add_argument("--drill-signal", action="store_true", help="plane with --no-oracle: the drill reports a screw it has driven down")
     args = ap.parse_args()
     if args.case:
         cases = json.loads(pathlib.Path(args.cases or pathlib.Path(__file__).parent / "cases.json").read_text())
@@ -667,6 +707,7 @@ def main():
     main_thread = args.world == "plane"
     robot = Robot(make, args.hz or World.hz, run_dir, oracle=not args.no_oracle, curobo=args.curobo, own_thread=not main_thread)
     robot.free_programs = args.free_programs
+    robot.drill_signal = args.drill_signal
     if main_thread:
         def announce():
             robot.ready.wait()

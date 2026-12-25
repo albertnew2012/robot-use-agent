@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "robot": { "command": "../.venv/bin/python", "args": ["../mcp_plane.py"], "env": { "PLANE_SENSES": "pictures" } }
+  }
+}

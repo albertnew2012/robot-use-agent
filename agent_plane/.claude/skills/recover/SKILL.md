@@ -14,7 +14,7 @@ First repair the scene, then let the policy do the step again. You choose what t
      with its name; otherwise leave it. Two of the four screws are spare: the policy takes another from the rack.
    - The drill lies on its side: `cap_stand_drill` stands it back in its stand. If that fails because the drill
      lies against another part, `cap_clear` it to a free spot and `cap_stand_drill` once more. Then the step again.
-   - The top wing is on the body BACKWARDS or not down between the ridges: `cap_take_off_wing`, then step 4 again.
+   - The top wing is on the body BACKWARDS or not down between the ridges: `cap_take_off_wing`, then step 5 again.
    - The body is on the wheel base but not down in its tray: step 1 again.
    - The arm is stretched, twisted or stuck and nothing else is wrong: `move_home`.
 3. Hand back: `approach_object` with the part the step starts with (body, a screw that is in the rack, drill or

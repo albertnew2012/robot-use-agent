@@ -546,7 +546,8 @@ def tug_wing(m):
     pose = m.pose("top_wing")
     at = frame(pose, point)
     g = easiest((yaw_of(pose[1]) + math.radians(angle), yaw_of(pose[1]) + math.radians(angle) + math.pi), at)
-    before = {n: m.pose(n)[0][2] for n in ("top_wing", "body", "wheel_base")}
+    parts = ("top_wing", "body", "wheel_base") + tuple(P.SCREWS)
+    before = {n: m.pose(n)[0][2] for n in parts}
     m.gripper(False, 0.3)
     here, _ = m.hand()
     if here[2] < TRAVEL - 0.03:
@@ -570,7 +571,9 @@ def tug_wing(m):
         verdict = "the whole airplane came up with the wing: it holds"
     else:
         verdict = "NOT held together: came up with the wing: %s" % (came or "nothing")
-    return dict(verdict=verdict, rise_mm=rise)
+    # What the hand had to carry, as an arm that weighs its load would feel it (to 10 g): the wing and all that rose with it.
+    lifted = sum(P.PARTS[n][1] for n in parts if rise[n] >= 2 and rise[n] >= 0.6 * rise["top_wing"]) if rise["top_wing"] >= 2 else 0.0
+    return dict(verdict=verdict, rise_mm={n: rise[n] for n in ("top_wing", "body", "wheel_base")}, lifted_g=int(round(lifted * 100) * 10))
 
 
 PROGRAMS = {

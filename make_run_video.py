@@ -104,8 +104,11 @@ def main():
             y += 20
         if state["alert"]:
             good = state["alert"].startswith("the goal of this step holds")  # not an alert: the step is done
-            d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(30, 90, 40) if good else (110, 60, 20))
-            d.text((x, y + 9), "GOAL REACHED: the policy has been stopped" if good else "ALERT: " + state["alert"][:58], font=small, fill=WHITE)
+            # Runs without the scene description: the robot's own signals, which pause the policy and judge nothing.
+            paused = state["alert"].split(":")[0] if state["alert"].startswith(("LET GO", "SCREW DRIVEN")) else None
+            d.rectangle([x - 6, y + 4, W - 12, y + 30], fill=(30, 90, 40) if good else (40, 70, 110) if paused else (110, 60, 20))
+            d.text((x, y + 9), "GOAL REACHED: the policy has been stopped" if good else paused + ": the policy has been paused" if paused
+                   else "ALERT: " + state["alert"][:58], font=small, fill=WHITE)
         if state["wrist"]:
             im.paste(ImageOps.contain(state["wrist"], (230, 230), Image.LANCZOS), (x, H - 244))
             for i, l in enumerate(state["shown"]):

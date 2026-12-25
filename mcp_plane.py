@@ -13,7 +13,15 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 ROBOT = os.environ.get("ROBOT_URL", "http://127.0.0.1:8900")
+# PLANE_SENSES=pictures: for a server started with --no-oracle. The agent then gets no description of the scene:
+# pictures, the gripper, the alerts, and the parts' rough places as a camera above would give them.
+PICTURES = os.environ.get("PLANE_SENSES", "truth") == "pictures"
 mcp = MCPServer("robot")
+
+
+def said(pictures_only: str):
+    """The description of a tool in a pictures-only run; otherwise its docstring stands."""
+    return pictures_only if PICTURES else None
 
 
 def call(method: str, **args) -> dict:
@@ -43,6 +51,8 @@ def with_pictures(report: dict, cameras=("agentview", "wrist")) -> list:
 
 def assembly() -> dict:
     """The short form of check_assembly: where each part is, and which steps hold."""
+    if PICTURES:
+        return "not given in this run: judge from the pictures"
     scene = call("scene")
     if "objects" not in scene:
         return scene
@@ -61,14 +71,22 @@ def get_image() -> list:
     return pictures(("agentview", "wrist", "birdview"))
 
 
-@mcp.tool()
+@mcp.tool(description=said("""Look at the whole table: camera images from the front, from the wrist and from above, with the
+    names of the parts and their rough places on the table (x, y to the centimetre, as seen from above). It does not
+    say what is in what, how high anything stands or which steps hold: that you judge from the pictures."""))
 def check_assembly() -> list:
     """Where every part is, with positions, and how far the assembly has come, with camera images from the front
     and from above. watch and stop_wam already tell the same in short; use this when you need to look closely."""
+    if PICTURES:
+        return with_pictures(call("places"), ("agentview", "wrist", "birdview"))
     return with_pictures(call("scene"), ("agentview", "birdview"))
 
 
-@mcp.tool()
+@mcp.tool(description=said("""Start the learned policy on the sentence of one step, word for word as in your guide: it knows no
+    other sentences. Returns at once; the robot keeps moving. Follow with watch. Calling it again replaces the sentence.
+    The policy is paused for you when the gripper has let go of something it held (LET GO), or when the drill reports
+    a screw it has driven down (SCREW DRIVEN, if this robot's drill reports); neither says that the step went right.
+    In every other case you have to stop it."""))
 def wam_act(prompt: str, max_seconds: float = 60) -> dict:
     """Start the learned policy on the sentence of one step, word for word as in your guide: it knows no other
     sentences. Returns at once; the robot keeps moving. Follow with watch. Calling it again replaces the sentence.
@@ -76,7 +94,10 @@ def wam_act(prompt: str, max_seconds: float = 60) -> dict:
     return call("wam_act", prompt=prompt, max_seconds=max_seconds)
 
 
-@mcp.tool()
+@mcp.tool(description=said("""Let the robot run for up to this long (20 at most), returning early on an event (DROPPED, MISSED,
+    stalled, LET GO, SCREW DRIVEN, motion ended). Gives new events, the hand's position, the gripper's width and fresh
+    camera images from the front and the wrist. Unless it was paused by LET GO or SCREW DRIVEN, the policy keeps moving
+    after watch returns, also while you think, until you call stop_wam."""))
 def watch(seconds: float = 8) -> list:
     """Let the robot run for up to this long (20 at most), returning early on an event (DROPPED, MISSED, stalled,
     the goal of the step holds, motion ended). Gives new events, robot state, the assembly and fresh camera images.
@@ -85,7 +106,7 @@ def watch(seconds: float = 8) -> list:
     return with_pictures(dict(call("watch", seconds=seconds), assembly=assembly()))
 
 
-@mcp.tool()
+@mcp.tool(description=said("Stop the policy now. The robot then stays still for as long as you need. Returns images."))
 def stop_wam() -> list:
     """Stop the policy now. The robot then stays still for as long as you need. Returns the assembly and images."""
     return with_pictures(dict(call("stop_wam"), assembly=assembly()))
@@ -110,7 +131,9 @@ def cap_put_down() -> list:
     return with_pictures(call("plane_program", name="put_down"))
 
 
-@mcp.tool()
+@mcp.tool(description=said("""Bring a screw back to the screw rack or the drill back to its stand, from wherever it stands upright
+    or hangs in the gripper. Not for one that lies on its side (cap_clear for a screw, cap_stand_drill for the drill).
+    name: screw_1 to screw_4 or drill, or "held" for whatever the gripper holds."""))
 def cap_put_back(name: str) -> list:
     """Bring a screw back to the screw rack or the drill back to its stand, from wherever it stands upright or
     hangs in the gripper. Not for one that lies on its side (cap_clear for a screw, cap_stand_drill for the drill).
@@ -147,7 +170,8 @@ def cap_do_step(step: str) -> list:
     return with_pictures(call("plane_program", name=step))
 
 
-@mcp.tool()
+@mcp.tool(description=said("""The final check: take the top wing by its knob and pull it up two centimetres. Tells how many grams
+    the hand lifted. The top wing weighs 80 g, the body 200 g, the wheel base 250 g, a screw 20 g."""))
 def cap_tug_wing() -> list:
     """The final check: take the top wing and pull it up two centimetres. Tells whether the airplane came along."""
     return with_pictures(call("plane_program", name="tug_wing"))
