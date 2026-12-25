@@ -347,6 +347,10 @@ def approach(m, name):
     """The open gripper above a part, turned as for taking it, or above a hole."""
     if name in ("tail_hole", "wing_hole"):
         at, g = hole_top(m, name[:-5])[0], hand_yaw(m)
+    elif name not in P.GRASP:  # a part the gripper never takes (the wheel base): well above its middle
+        if name not in P.PARTS:
+            raise ValueError("approach knows %s, tail_hole and wing_hole" % ", ".join(P.PARTS))
+        at, g = np.array(m.pose(name)[0], float) + [0.0, 0.0, 0.06], hand_yaw(m)
     else:
         point, angle = P.GRASP[name]
         pose = m.pose(name)
