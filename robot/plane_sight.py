@@ -135,7 +135,10 @@ def in_frame(xy, origin, axis):
     return rel @ axis, rel @ np.array([-axis[1], axis[0]])
 
 
-def measure(view):
+def measure(view, smooth=0):
+    """smooth: side of a median filter run over the depth picture first (0: none), for a camera with noise."""
+    if smooth:
+        view = dict(view, depth=ndimage.median_filter(np.asarray(view["depth"]), size=int(smooth)))
     xyz, m = masks(view)
     xy, z = xyz[..., :2], xyz[..., 2]
     seen, notes = {}, []

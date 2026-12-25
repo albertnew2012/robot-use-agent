@@ -143,6 +143,52 @@ Answers: `runs/probe-paused.jsonl` (no thinking), `runs/probe-paused-think.jsonl
 (no close-up), `runs/probe-v1.jsonl` and `runs/probe-v1-reworded.jsonl` (first version). Pictures:
 `data/plane_probe2`, `data/plane_probe`.
 
+### A depth camera in place of the description
+
+NVIDIA's diagram has a third kind of thing beside the policy and the programs: providers of perception. Here
+that is one measurement, [robot/plane_sight.py](robot/plane_sight.py): about 300 lines of numpy that turn the picture and the depth
+of the camera above the table into the same kind of description the simulator gave ("body: in the tray of the
+wheel base", "screw: in the tail hole, not tightened: its head stands 10 mm high", which steps hold).
+
+| | |
+|---|---|
+| What it is given | the camera's colours and depth, its lens and pose, and the parts' drawings (`robot/plane_parts.py`: sizes, heights, where the holes are). No state of the simulator |
+| How | every pixel becomes a point above the table; points are sorted by colour (blue body, red wheel base and wing, teal drill, wood rack and stand, pale screws and white trim); each part's flat top is fitted with a plane; the white fin says which end of the body is the tail, the knob which way round the wing lies |
+| When a step holds | by the simulator's own conditions, each part against the one below it: the body's top 45 mm above the wheel base's deck and level with it, the wing's top 12 mm above the body's, a screw's head 20 mm above the part it goes through (put in) or 10 mm (tightened), the drill's top at 135 mm over its stand |
+| What it costs | the arm goes to its starting posture and swings aside, out of the camera's view, and back: about 10 seconds a look |
+| What it does not see | what the gripper holds (it goes along with the arm), and what lies under another part |
+| One thing it borrows | the four screws are alike, so each measured screw is given the simulator's name for the screw at that place, as a handle for the programs |
+
+The same test as for Qwen: 40 layouts, the policy step by step, a look before each try and after it, the judge's
+truth beside it (`eval/plane_probe.py sight`; the camera's data of all 634 moments is kept, so the measurement can
+be run again without the simulator: `eval/plane_sight_check.py`).
+
+| Moment | Qwen from pictures, without thinking | Qwen, a little thinking | The measurement |
+|---|---|---|---|
+| before the try | 41 of 68 | 56 of 68 | 317 of 317 |
+| the gripper has let go, the goal holds | 192 of 198 | 123 of 198 | 180 of 180 |
+| the gripper has let go, the goal does **not** hold | 2 of 21 | 9 of 21 | **29 of 29** |
+| the time ran out with the part still held | 12 of 21 | 16 of 21 | 29 of 29 |
+| tightening over, the screw is driven down | 56 of 68 | 10 of 68 | 71 of 71 |
+| tightening over, the screw is not driven down | 2 of 12 | 11 of 12 | 8 of 8 |
+
+(The policy was run again for the measurement, so the two tests have the same layouts and kinds of moment but
+not the same moments.)
+
+How much of that is earned:
+
+- **It was corrected on these very moments.** The first version judged heights above the table and was run live
+  during the test: 628 of 634, with all six misses on one layout (5208), where the body sat in its tray 2.5
+  degrees off level and the simulator's own check passes that. Judging each part against the one below it, with
+  that tolerance, gives 634 of 634; a mistake made on the way (taking the tray's rim for the deck when the wing
+  hides the deck) was also found on these recordings. The agent runs below are the test it was not tuned on.
+- **The simulator's depth has no noise.** With noise added to every pixel of the depth picture, the count of wrong
+  answers among 610 of the moments goes 3 (1 mm), 16 (2 mm), 94 (4 mm), 237 (8 mm). They are steps that hold
+  reported as not holding: the parts let go in the wrong place and the screws not driven down stay right at
+  every level (29 of 29, 8 of 8). So noise makes the agent do steps again, not skip them.
+- **It needs a toy.** Flat colours, known drawings, one camera straight above, nothing in the way. It is a
+  stand-in for the kind of perception a real cell would have, sized to this scene.
+
 ## What is the same and what is not
 
 | | NVIDIA's demo | Here |

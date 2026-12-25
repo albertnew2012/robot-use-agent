@@ -11,6 +11,8 @@ again with the code as it stands and counts where measurement and truth differ, 
 --noise  depth noise in millimetres, added to every pixel before measuring (Gaussian, independent from pixel to
          pixel; a real sensor's errors also hang together over a patch, which this does not imitate). The
          simulator's depth has none. One line of counts for each value.
+--smooth side of a median filter run over the depth picture before measuring (the usual first step with a real
+         depth camera), e.g. 5.
 --show   what was measured at each moment that differs.
 """
 import argparse
@@ -37,7 +39,7 @@ def tight(r):
     return r["key"].endswith("_tight")
 
 
-def measured(rows, dumps, noise_mm, rng):
+def measured(rows, dumps, noise_mm, rng, smooth=0):
     """Each moment measured again. "The drill is back" is remembered within a layout, as the server does."""
     back, out = {}, []
     for r in rows:
@@ -47,7 +49,7 @@ def measured(rows, dumps, noise_mm, rng):
         view = dict(np.load(path))
         if noise_mm:
             view["depth"] = view["depth"] + rng.normal(0.0, noise_mm / 1000.0, view["depth"].shape).astype(np.float32)
-        report = plane_sight.measure(view)
+        report = plane_sight.measure(view, smooth)
         seed = r["name"].split("_")[0]
         back[seed] = back.get(seed, False) or report["steps"]["tail_drill"]
         report["steps"]["tail_drill"] = bool(back[seed] and report["steps"]["tail_tight"])
@@ -61,18 +63,20 @@ if __name__ == "__main__":
     ap.add_argument("--dumps", default="data/plane_sight")
     ap.add_argument("--noise", default="0")
     ap.add_argument("--show", action="store_true")
+    ap.add_argument("--smooth", type=int, default=0, help="side of a median filter over the depth picture before measuring, e.g. 5")
     args = ap.parse_args()
     rows = [json.loads(l) for l in open(pathlib.Path("runs") / ("probe-%s.jsonl" % args.tag))]
-    print("| Depth noise | " + " | ".join(k for k, _ in KINDS) + " | Wrong in all |")
-    print("|---|" + "---|" * (len(KINDS) + 1))
+    print("| Depth noise | " + " | ".join(k for k, _ in KINDS) + " | Wrong in all | Of those, said to hold when it does not |")
+    print("|---|" + "---|" * (len(KINDS) + 2))
     for noise in [float(v) for v in args.noise.split(",")]:
-        out = measured(rows, pathlib.Path(args.dumps), noise, np.random.default_rng(0))
+        out = measured(rows, pathlib.Path(args.dumps), noise, np.random.default_rng(0), args.smooth)
         cells = []
         for _, pick in KINDS:
             some = [r for r in out if pick(r)]
             cells.append("%d of %d" % (sum(r["said"] == r["holds"] for r in some), len(some)))
         bad = [r for r in out if r["said"] != r["holds"]]
-        print("| %s | %s | %d of %d |" % ("none" if not noise else "%g mm" % noise, " | ".join(cells), len(bad), len(out)), flush=True)
+        print("| %s | %s | %d of %d | %d |" % ("none" if not noise else "%g mm" % noise, " | ".join(cells), len(bad), len(out),
+                                               sum(r["said"] for r in bad)), flush=True)
         if args.show:
             for r in bad:
                 o = r["measured"]
