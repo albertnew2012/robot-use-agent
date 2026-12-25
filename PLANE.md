@@ -151,7 +151,7 @@ Answers: `runs/probe-paused.jsonl` (no thinking), `runs/probe-paused-think.jsonl
 | Toy | Battat airplane: body, two wings, two screws, a toy drill | the same parts built from boxes: wheel base, body, top wing, four screws, a drill |
 | Handling | parts are turned over, held by one arm and worked on by the other | everything from above; nothing is turned over |
 | Start | parts dumped on the table | parts laid out at random places and turns; screws stand in a rack, the drill in a stand |
-| Policy | GR00T 2, post-trained on teleoperation | a small policy trained from scratch on scripted demonstrations; GR00T N1.7 was fine-tuned too and did not get far enough (below) |
+| Policy | GR00T 2, post-trained on teleoperation | a small policy trained from scratch on scripted demonstrations; GR00T N1.7 was fine-tuned too and reaches four steps in ten (below) |
 | Agent | a reasoning model with tools | Qwen 3.8 through Ollama, with Claude Code as the harness |
 | Agent's tools | policy (start, stop, mode), cameras, CaP programs | the same three kinds |
 | Fits | real chamfers, a real thread, a real socket | rules of the simulator (next section) |
@@ -239,7 +239,7 @@ learning (below).
 
 ## The policy
 
-### GR00T N1.7, fine-tuned: not enough training on this machine
+### GR00T N1.7, fine-tuned: four steps in ten after 2 million samples
 
 GR00T N1.7 was fine-tuned first, from the LIBERO checkpoint in `~/Desktop/Isaac-GR00T` (the same arm, two
 cameras and kind of action), with that repo's own code and `train/finetune_groot_24gb.py` as a thin wrapper.
@@ -250,18 +250,28 @@ cameras and kind of action), with that repo's own code and `train/finetune_groot
 | Memory | NVIDIA's defaults need about 32 GB. With the backbone loaded in bfloat16 and Adafactor in place of AdamW: 19 GB at batch 8, 22 GB at batch 24 |
 | Speed on one RTX 3090 | 1.3 steps a second at batch 24: 31 samples a second, 2.7 million a day |
 | NVIDIA's LIBERO fine-tune | 8 GPUs, 20000 steps of 640 samples: 12.8 million samples |
-| Here, all runs together | about 0.9 million samples (7 percent of that), 0.72 million of them in the last run of 30000 steps |
+| Here, all runs together | about 2.1 million samples (16 percent of that) |
 
-After the first 0.1 million samples the policy completed 0 of 12 steps on new layouts and 0 of 5 on layouts it
-was trained on, although on recorded pictures its actions came close to the recorded ones: the data path was
-right, the fit was not. After the last run it completed 1 of 24 steps on four layouts (it put the body on once).
-It goes to the right part and now and then takes a screw, but arrives 2 to 5 cm off and hovers. That is where
-the small policy was after its first 10000 steps.
+What it did at each stage. The last two rows are first tries at a step from a scene that is in order, on the
+final layouts (the script row's setting); the first two are steps completed on a few development layouts:
 
-Two things are not settled by this. The last GR00T run was trained before most of the lessons in the table
-below were known (its data had only the pauses taken out, and no takeover episodes). And the first card was then
-needed for the agent's language model, so GR00T did not get a second day. `train/plane_to_lerobot.py` writes the
-recordings as a GR00T dataset with the same filters as the small policy's trainer, for whoever has the cards.
+| After | Samples seen so far | Steps that reach the goal |
+|---|---|---|
+| the first runs | 0.1 million | 0 of 12 |
+| 30000 steps on data with only the pauses taken out, no takeover episodes | 0.9 million | 1 of 24 |
+| + 20000 steps on the data the small policy learns from (eight steps, takeover rounds 1 to 5) | 1.4 million | 5 of 37 |
+| + 30000 more of the same (11 hours in all for the 50000) | 2.1 million | 28 of 69 |
+
+The last row by step, on layouts 5100 to 5109: body 1 of 10, screw in the tail hole 2 of 9, tighten it 5 of 9,
+drill back 8 of 9, top wing 0 of 9, screw in the wing hole 1 of 9, tighten it 4 of 7, drill back 7 of 7. It
+handles the drill and seldom places a part. With the fixed script behind it (try the policy, else tidy up and call the program) 7 of the 10 airplanes were
+assembled. The three that were not show what a weak policy does to its supervisor: GR00T had pushed something
+to where the programs cannot reach it, the body to the far edge of the table once (layout 5108), the screw rack
+up against the robot's base twice (5101, 5109).
+
+The curve is still rising, and at 16 percent of NVIDIA's own fine-tuning budget for LIBERO. `train/plane_to_lerobot.py`
+writes the recordings as a GR00T dataset with the same filters as the small policy's trainer;
+`checkpoints/plane_v3/checkpoint-50000` is the model of the last row.
 
 ### The small policy
 
