@@ -8,6 +8,7 @@ as long as the text takes to read, so the video is much shorter than the run.
 import base64
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -90,7 +91,7 @@ def main():
             d.text((at + 15, 7), "%s %d%%" % (name, round(100 * share)), font=small, fill=WHITE)
             at += 112 if name == "POLICY" else 136
         x, y = CAM + 18, 14
-        d.text((x, y), "AGENT: QWEN 3.8 (local)", font=bold, fill=GREEN)
+        d.text((x, y), os.environ.get("FILM_TITLE", "AGENT: QWEN 3.8 (local)"), font=bold, fill=GREEN)
         y += 30
         lines = [l for p in state["say"].split("\n") if p.strip() for l in textwrap.wrap(p, 58)]
         for l in lines[:12] + (["..."] if len(lines) > 12 else []):
