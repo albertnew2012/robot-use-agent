@@ -177,12 +177,13 @@ def table(path):
     rows = [json.loads(l) for l in open(path)]
     if any(r.get("ended") in ("let go", "timeout") for r in rows):  # pictured as the pictures-only agent meets it
         tight = lambda r: r["key"].endswith("_tight")  # noqa: E731
+        after = lambda r: r["kind"] == "after" and not tight(r)  # noqa: E731
         kinds = [("before the try", lambda r: r["kind"] == "before"),
-                 ("let go, goal holds", lambda r: r.get("ended") == "let go" and r["holds"]),
-                 ("let go, goal does not hold", lambda r: r.get("ended") == "let go" and not r["holds"]),
+                 ("let go, goal holds", lambda r: after(r) and r.get("ended") == "let go" and r["holds"]),
+                 ("let go, goal does not hold", lambda r: after(r) and r.get("ended") == "let go" and not r["holds"]),
+                 ("time up without letting go", lambda r: after(r) and r.get("ended") != "let go"),
                  ("tightening over, screw driven", lambda r: r["kind"] == "after" and tight(r) and r["holds"]),
-                 ("tightening over, screw not driven", lambda r: r["kind"] == "after" and tight(r) and not r["holds"]),
-                 ("time up without letting go", lambda r: r["kind"] == "after" and r.get("ended") != "let go" and not tight(r))]
+                 ("tightening over, screw not driven", lambda r: r["kind"] == "after" and tight(r) and not r["holds"])]
     else:
         kinds = [("before the try (goal does not hold)", lambda r: r["kind"] == "before"),
                  ("after a try that reached the goal", lambda r: r["kind"] == "after" and r["holds"]),
