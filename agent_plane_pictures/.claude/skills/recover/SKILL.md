@@ -25,5 +25,5 @@ First repair the scene, then let the policy do the step again. You choose what t
    one away, and clears a screw that lies on the airplane. It cannot right a body that lies on its side, reach an
    airplane that was pushed to the far edge of the table, or take a wing whose knob is jammed against another
    part: if it reports one of these, say that the assembly failed and why.
-5. Look again (`check_assembly`, or `approach_object` for a close picture with an empty gripper) until you see
+5. Look again (`check_assembly`, or `look_at` for a close picture with an empty gripper) until you see
    the goal of the step. A program that reports no error is not proof.

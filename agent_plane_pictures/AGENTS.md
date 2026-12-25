@@ -12,16 +12,16 @@ yourself, from the pictures.
 Eight steps, in this order. Each has one sentence for `wam_act` and a goal. Give the policy the sentence exactly as
 it stands in the middle column, with nothing added: it knows no other words.
 
-| Step | Sentence for `wam_act` | Goal: what you should see |
-|---|---|---|
-| 1 | put the airplane body on the wheel base | the blue body lying level, down in the tray of the red wheel base, and the gripper away from it |
-| 2 | put a screw in the tail hole | a grey screw standing upright in the hole at the tail end of the body |
-| 3 | tighten the tail screw with the drill | the drill was held with its bit down on that screw for about a second (the drill is then still in the gripper) |
-| 4 | put the drill back in its stand | the drill standing upright in its beige stand, and the gripper away from it |
-| 5 | put the top wing on the airplane body | the red top wing lying flat on the body between the two ridges, its white knob toward the tail |
-| 6 | put a screw in the wing hole | a grey screw standing upright in the hole of the top wing |
-| 7 | tighten the wing screw with the drill | the drill was held with its bit down on that screw for about a second (the drill is then still in the gripper) |
-| 8 | put the drill back in its stand | the drill standing upright in its beige stand, and the gripper away from it |
+| Step | Sentence for `wam_act` | Goal: what you should see | `look_at` |
+|---|---|---|---|
+| 1 | put the airplane body on the wheel base | the blue body sitting in the tray on the middle of the red wheel base, not on the table beside it and not askew across its rim | `wheel_base` |
+| 2 | put a screw in the tail hole | a grey screw standing upright in the hole at the tail end of the body (the end away from the yellow nose) | `tail_hole` |
+| 3 | tighten the tail screw with the drill | the drill was held with its bit down on that screw for about a second | (see below) |
+| 4 | put the drill back in its stand | the drill standing upright in its beige stand | `drill` |
+| 5 | put the top wing on the airplane body | the red top wing lying flat on the body between the two ridges, its white knob toward the tail | `top_wing` |
+| 6 | put a screw in the wing hole | a grey screw standing upright in the hole of the top wing | `wing_hole` |
+| 7 | tighten the wing screw with the drill | the drill was held with its bit down on that screw for about a second | (see below) |
+| 8 | put the drill back in its stand | the drill standing upright in its beige stand | `drill` |
 
 The order matters. A screw holds the parts it goes through, so the part has to be in place before its screw, and
 a tightened screw cannot be taken out again. The top wing goes on with its hole toward the nose (the propeller);
@@ -30,6 +30,14 @@ its white knob belongs toward the tail. Steps 4 and 8 have the same sentence: af
 A tightened screw sits 10 mm lower than one that was only put in. That is hard to see in the pictures. What you
 can go by: you saw the drill pressed on the screw, the drill reported it (SCREW DRIVEN, if this robot's drill
 reports), and at the very end the pull on the wing.
+
+How steps 3 and 7 end depends on the drill:
+- **The drill reports** (SCREW DRIVEN): the policy is paused with the drill still in the gripper. Go on with the
+  next step, which puts the drill back.
+- **The drill does not report**: leave the policy running. Having tightened, it puts the drill back in its stand
+  by itself and lets go (LET GO, about 30 seconds after the start). The step that puts the drill back is then
+  done as well: `look_at` `drill`, and if it stands in its stand do NOT start step 4 (or 8), or the policy takes
+  the drill out and puts it back once more.
 
 ## Loop, for every step
 1. **Observe**: `check_assembly` once at the start: pictures from the front, the wrist and above, and the parts'
@@ -41,15 +49,15 @@ reports), and at the very end the pull on the wing.
    drill reports a screw it drove down (SCREW DRIVEN). Neither says that the step went right: the policy also
    lets go in wrong places. In every other case stopping is yours: `stop_wam` at once when something goes wrong,
    which means an alert (DROPPED, MISSED, stalled), the wrong part in the gripper, a part knocked over, the arm far
-   from where the step happens, or a step that is no nearer its goal after 40 seconds. In steps 3 and 7 without a
-   report from the drill: `stop_wam` once you have seen the drill pressed on the screw and lifted off again.
+   from where the step happens, or a step that is no nearer its goal after 40 seconds.
    A policy that is left running after it has gone wrong makes things worse: it takes further screws out of the
    rack and knocks the drill over.
-5. **Verify**: look at the pictures against the goal of the step. If you cannot tell, look closer: with an EMPTY
-   gripper, `approach_object` with `wheel_base`, `tail_hole`, `wing_hole`, `top_wing` or `drill` brings the wrist
-   camera right above that place (it opens the gripper, so never while the gripper holds the drill or a part
-   you want to keep). `check_assembly` gives the picture from above. Goal reached: next step.
-   Otherwise: the `recover` skill, then this step again.
+5. **Verify**: after LET GO the hand is still right over the part and hides it, so do not judge from the pictures
+   that `watch` gave you. Call `look_at` with the place of the step (last column of the table): the arm goes out
+   of the way for a picture from the front and one from above, then the wrist camera takes a close-up from
+   straight above the place. It needs an EMPTY gripper (it opens it), so never while the gripper holds the drill
+   or a part you want to keep; then use `check_assembly`. Compare what you see with the goal of the step.
+   Goal reached: next step. Otherwise: the `recover` skill, then this step again.
 
 ## Before you say it is done
 All eight goals must look right in the pictures, and `cap_tug_wing` must report that the hand lifted about

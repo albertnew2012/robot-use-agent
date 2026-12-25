@@ -118,6 +118,26 @@ def move_home() -> list:
     return with_pictures(call("home"))
 
 
+def look_at(place: str) -> list:
+    """Look closely at one place, with an EMPTY gripper (it opens the gripper: never while it holds the drill or a
+    part you want to keep). The arm first goes out of the way for a picture from the front and one from above, then
+    brings the wrist camera straight above the place for a close-up. place: wheel_base, body, top_wing, drill,
+    tail_hole, wing_hole or a screw by its name. Returns the three pictures in that order. The hand stays above the
+    place, which is also a fair spot to start the next step from."""
+    width = call("status")["gripper_width"]
+    if 0.004 < width < 0.075:
+        raise ToolError("the gripper holds something (width %.3f): put it down or back first, or use check_assembly" % width)
+    call("home")
+    out = pictures(("agentview", "birdview"))
+    report = call("plane_program", name="approach", thing=place)
+    close = pictures(("wrist",))
+    return [json.dumps(report)] + out + ["camera: wrist, straight above " + place] + close[1:]
+
+
+if PICTURES:  # the pictures-only agent's way to verify a step
+    mcp.tool()(look_at)
+
+
 @mcp.tool()
 def approach_object(name: str) -> list:
     """Open the gripper and stop a hand's width above a part (wheel_base, body, top_wing, screw_1 to screw_4, drill)
