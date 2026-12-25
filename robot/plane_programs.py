@@ -568,9 +568,17 @@ def tug_wing(m):
     m.gripper(True)
     # Full pull: asked for a fifth of it, the arm does not lift the airplane at all (a small step ahead of where
     # the hand is makes a small force, and the assembled airplane weighs half a kilogram).
-    m.move([at[0], at[1], at[2] + 0.02], g, seconds=4, within=0.002)
-    m.wait(0.5)
-    rise = {n: round(1000 * (m.pose(n)[0][2] - z)) for n, z in before.items()}
+    # Read on the way up as well as at the top: the knob is small, and an airplane that came up in one piece can
+    # slip out of the fingers before the hand has stopped (seen once: up 13 mm, then down again, and "0 g").
+    rise = {n: 0 for n in parts}
+    for lift in (0.007, 0.014, 0.02, None):
+        if lift is None:
+            m.wait(0.5)
+        else:
+            m.move([at[0], at[1], at[2] + lift], g, seconds=2, within=0.002)
+        now = {n: round(1000 * (m.pose(n)[0][2] - z)) for n, z in before.items()}
+        if now["top_wing"] >= rise["top_wing"]:
+            rise = now  # what was up with the wing when the wing was highest
     m.move(at, g, seconds=4, within=0.002, speed=0.2)
     let_go(m)
     # The arm lifts the assembled airplane by only a few millimetres; what counts is what came along with the wing.
