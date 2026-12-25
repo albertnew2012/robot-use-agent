@@ -15,13 +15,17 @@ from mcp.server.mcpserver.exceptions import ToolError
 ROBOT = os.environ.get("ROBOT_URL", "http://127.0.0.1:8900")
 # PLANE_SENSES=pictures: for a server started with --no-oracle. The agent then gets no description of the scene:
 # pictures, the gripper, the alerts, and the parts' rough places as a camera above would give them.
-PICTURES = os.environ.get("PLANE_SENSES", "truth") == "pictures"
+# PLANE_SENSES=measured: the same, and check_assembly measures the table with the depth camera above it
+# (robot/plane_sight.py): each part's place and state and which steps hold, from colour and depth.
+SENSES = os.environ.get("PLANE_SENSES", "truth")
+MEASURED = SENSES == "measured"
+PICTURES = SENSES in ("pictures", "measured")  # no description of the scene from the simulator
 mcp = MCPServer("robot")
 
 
-def said(pictures_only: str):
-    """The description of a tool in a pictures-only run; otherwise its docstring stands."""
-    return pictures_only if PICTURES else None
+def said(pictures_only: str, measured: str = None):
+    """The description of a tool in a run without the simulator's description; otherwise its docstring stands."""
+    return (measured if MEASURED and measured else pictures_only) if PICTURES else None
 
 
 def call(method: str, **args) -> dict:
@@ -73,10 +77,17 @@ def get_image() -> list:
 
 @mcp.tool(description=said("""Look at the whole table: camera images from the front, from the wrist and from above, with the
     names of the parts and their rough places on the table (x, y to the centimetre, as seen from above). It does not
-    say what is in what, how high anything stands or which steps hold: that you judge from the pictures."""))
+    say what is in what, how high anything stands or which steps hold: that you judge from the pictures.""",
+                           """Measure the table with the depth camera above it. The arm goes to its starting posture, swings aside out
+    of that camera's view and comes back (about 10 seconds; the hand ends at its starting posture). Returns each
+    part's place and state and which steps hold, measured from colour and depth (heights to the millimetre), and
+    pictures from the front and from above. What the gripper holds goes along with the arm and is not measured:
+    it is reported as not seen. A measurement, not the truth: a part that is hidden is missed."""))
 def check_assembly() -> list:
     """Where every part is, with positions, and how far the assembly has come, with camera images from the front
     and from above. watch and stop_wam already tell the same in short; use this when you need to look closely."""
+    if MEASURED:
+        return with_pictures(call("sight"), ("agentview", "birdview"))
     if PICTURES:
         return with_pictures(call("places"), ("agentview", "wrist", "birdview"))
     return with_pictures(call("scene"), ("agentview", "birdview"))
@@ -134,7 +145,7 @@ def look_at(place: str) -> list:
     return [json.dumps(report)] + out + ["camera: wrist, straight above " + place] + close[1:]
 
 
-if PICTURES:  # the pictures-only agent's way to verify a step
+if PICTURES and not MEASURED:  # the pictures-only agent's way to verify a step
     mcp.tool()(look_at)
 
 

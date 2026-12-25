@@ -17,6 +17,8 @@ make  runs the policy step by step on new layouts and saves pictures with the tr
           with the drill. A try that ends with the time up and no letting go is pictured as it stands.
       --when goal (server with the truth on): the instant the goal first holds. The hand is then still over
           the part and hides it; kept because the first numbers were taken this way.
+sight the same kinds of moment judged by the depth camera's measurement (the server's sight call) instead of
+      by the model: python3 eval/plane_probe.py sight --seeds 5200:5240 --tag sight ; then: table --tag sight
 ask   shows the model the pictures of one moment with the step's sentence and goal, and asks whether the goal
       holds. Prints how often it is right, by step and by kind of moment.
 
@@ -127,6 +129,53 @@ def make(args):
         print("layout %d: %s" % (seed, line), flush=True)
 
 
+def sight(args):
+    """The same kinds of moment, judged by the depth camera's measurement (robot/plane_sight.py) instead of by the
+    model: before each try and after it, the server's sight call says which steps hold, and the judge's /eval says
+    which really do. Server with --no-oracle, as for make --when paused."""
+    robot = Robot(args.url)
+    out = pathlib.Path("runs") / ("probe-%s.jsonl" % args.tag)
+    dumps = pathlib.Path("tmp/sight/probe").resolve()
+    dumps.mkdir(parents=True, exist_ok=True)
+    first, last = (int(v) for v in args.seeds.split(":"))
+
+    def look(seed, i, key, kind, ended=None):
+        name = "%d_%d_%s_%s" % (seed, i + 1, key, kind)
+        was, start = bool(robot.score()["stages"].get(key)), time.time()
+        report = robot.call("sight", dump=str(dumps / (name + ".npz")))
+        holds = bool(robot.score()["stages"].get(key))
+        row = dict(name=name, key=key, kind=kind, ended=ended, holds=holds, said=bool(report["steps"].get(key)),
+                   seconds=round(time.time() - start, 1), measured=report["objects"], notes=report.get("notes"))
+        if was != holds:
+            row["changed"] = True  # the looking itself moved something
+        if row["said"] == holds:
+            (dumps / (name + ".npz")).unlink()  # kept only where measurement and truth differ
+        with open(out, "a") as f:
+            f.write(json.dumps(row) + "\n")
+        return row
+
+    for seed in range(first, last):
+        robot.call("reset", seed=seed, run="probe-sight-%d" % seed)
+        line = ""
+        for i, (key, prompt) in enumerate(STAGES):
+            look(seed, i, key, "before")
+            robot.call("wam_act", prompt=prompt, max_seconds=args.seconds)
+            while True:
+                report = robot.call("watch", seconds=2)
+                if report["motion"]["state"] != "running":
+                    break
+            robot.call("stop_wam")
+            row = look(seed, i, key, "after", report["motion"].get("reason"))
+            line += ("P" if row["holds"] else "x") + ("" if row["said"] == row["holds"] else "!")
+            if not row["holds"]:
+                robot.call("tidy")
+                robot.call("plane_program", name=key)
+                if not robot.score()["stages"].get(key):
+                    line += "-"
+                    break
+        print("layout %d: %s" % (seed, line), flush=True)
+
+
 def ask_model(model, url, text, pictures, think):
     body = dict(model=model, stream=False, think=think, options=dict(num_ctx=8192, temperature=0, num_predict=400),
                 messages=[dict(role="system", content=SCENE), dict(role="user", content=text, images=pictures)])
@@ -205,7 +254,7 @@ def table(path):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["make", "ask", "table"])
+    ap.add_argument("what", choices=["make", "ask", "sight", "table"])
     ap.add_argument("--seeds", default="5200:5220")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--url", default="http://127.0.0.1:8930")
@@ -224,5 +273,7 @@ if __name__ == "__main__":
         make(args)
     elif args.what == "ask":
         ask(args)
+    elif args.what == "sight":
+        sight(args)
     else:
         table(pathlib.Path("runs") / ("probe-%s.jsonl" % args.tag))

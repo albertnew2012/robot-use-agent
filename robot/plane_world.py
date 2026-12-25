@@ -563,6 +563,19 @@ class PlaneWorld:
             img = np.asarray(Image.fromarray(img).resize((size, size), Image.BILINEAR))
         return np.ascontiguousarray(img)
 
+    def top_view(self):
+        """What a calibrated depth camera above the table gives: colours, depth along the camera's axis in metres, the
+        lens matrix, where the camera is and how it is turned (a matrix whose columns are the camera's axes in the
+        world: x to the picture's right, y down the picture, z forward)."""
+        cam = self.cams["birdview"]
+        depth = cam.data.output["distance_to_image_plane"][0].cpu().numpy().astype(np.float32).reshape(cam.data.image_shape)
+        eye, target = (np.array(v, dtype=float) for v in self.views["birdview"])  # as the camera was set up
+        back = (eye - target) / np.linalg.norm(eye - target)
+        right = np.cross([0.0, 0.0, 1.0], back)
+        right /= np.linalg.norm(right)
+        rot = np.stack([right, -np.cross(back, right), -back], 1)
+        return dict(rgb=self.picture("birdview"), depth=depth, K=cam.data.intrinsic_matrices[0].cpu().numpy().astype(float), pos=eye, rot=rot)
+
     def render(self):
         """What the agent is shown and what goes into videos: the front view at its larger size if there is one."""
         out = {"agentview": self.picture("front" if "front" in self.cams else "agentview"), "wrist": self.picture("wrist")}

@@ -372,6 +372,47 @@ class Robot:
             self._primitive("joints", 10.0, joints=goal.tolist())
         return dict(self.status(), joints=self._on_sim(self.world.joints).round(3).tolist())
 
+    def sight(self, dump=""):
+        """The airplane as the depth camera above the table measures it (robot/plane_sight.py): no simulator state.
+        The arm first goes home and swings aside, out of that camera's view, and comes back afterwards; what the
+        gripper holds goes along and is not seen. dump: also save the camera's data to this file (for tests)."""
+        if not hasattr(self.world, "top_view") or "birdview" not in self.world.cams:
+            return {"error": "not available in this world"}
+        import plane_sight
+
+        self.home()
+        home = np.array(self.world.start_joints, dtype=float)
+        aside = home.copy()
+        aside[0] = home[0] + 1.5
+        self._primitive("joints", 6.0, joints=aside.tolist())
+        self._primitive("wait", 0.3)  # a few frames, so that the camera's picture is of the arm at rest
+        view = self._on_sim(self.world.top_view)
+        if dump:
+            np.savez_compressed(dump, **view)
+        report = plane_sight.measure(view)
+        report["gripper"] = "holds something" if 0.004 < self.status()["gripper_width"] < 0.075 else "empty"
+        # "The drill is back" after the tail screw stays true when the drill is taken out again for the wing screw:
+        # it is noted once it has been seen, as the simulator's own check does.
+        self.drill_seen_back = getattr(self, "drill_seen_back", False) or report["steps"]["tail_drill"]
+        report["steps"]["tail_drill"] = bool(self.drill_seen_back and report["steps"]["tail_tight"])
+        # The four screws are alike. So that the programs can be told which one to handle, each measured screw gets
+        # the name of the simulator's screw that is there: a handle, not something the camera could know.
+        import plane_parts as P
+        from plane_world import rotate
+
+        def ends():
+            return {n: [np.array(self.world.pose(n)[0]) + rotate(self.world.pose(n)[1], [0, 0, h]) for h in (0.0, 0.04, 0.075)] for n in P.SCREWS}
+
+        true = self._on_sim(ends)
+        free = set(true)
+        for screw in report["objects"]["screws"]:
+            far = {n: min(float(np.linalg.norm(p[:2] - np.array(screw["position"]))) for p in true[n]) for n in free}
+            if far and min(far.values()) < 0.03:
+                screw["name"] = min(far, key=far.get)
+                free.discard(screw["name"])
+        self._primitive("joints", 6.0, joints=home.tolist())
+        return report
+
     def scene(self):
         if not self.oracle:
             return {"error": "object localisation is switched off for this run"}
@@ -588,6 +629,7 @@ class Robot:
             self.job, self.events, self.seen, self.policy_tried = None, [], 0, False
             self.success_now = self.success_ever = False
             self.progress, self.credit, self.tries, self.steps, self.grip = {}, {}, {}, 0, -1.0
+            self.drill_seen_back = False
             if run:
                 self.run_dir = pathlib.Path("runs") / run
                 self.run_dir.mkdir(parents=True, exist_ok=True)
@@ -602,7 +644,7 @@ class Robot:
 # Programs repair what the policy got wrong, so it has to have tried first.
 PROGRAMS = {"pick_and_place", "stand_up", "open_drawer", "close_drawer", "run_program", "run_saved", "plane_program"}
 AGENT_METHODS = {"task", "status", "images", "close_ups", "locate", "wam_act", "stop_wam", "watch", "move_to_pose", "move_to_joints", "set_gripper",
-                 "home", "scene", "places", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
+                 "home", "scene", "places", "sight", "approach", "look", "marked", "mark_place", "clear_view", "pick_and_place", "stand_up",
                  "open_drawer", "close_drawer", "run_program", "run_saved", "saved_programs", "plane_program"}
 
 

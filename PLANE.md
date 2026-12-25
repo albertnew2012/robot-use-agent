@@ -95,6 +95,54 @@ Per-run logs, scores and videos: `runs/agent-5100` to `runs/agent-5119` (`.txt`,
 without an agent: `runs/alone.jsonl`, `runs/alone-retry2.jsonl`, `runs/skills.jsonl`.
 `python3 eval/plane_agent.py "runs/agent-51*.txt"` lists what the agent did in each run.
 
+## Without the simulator's description
+
+In the twenty runs above every answer of `watch` told the agent where each part was and which steps held, read
+from the simulator. A real robot has no such thing. So: can the agent's model tell from the pictures, and what
+can stand in for the description if it cannot?
+
+### Can Qwen tell from pictures that a step is done? No
+
+`eval/plane_probe.py`. The policy (`small_v5`) works step by step on 40 further layouts (seeds 5200 to 5239), on a
+server that hides the scene from the agent (`--no-oracle`) and pauses the policy when the gripper lets go of what
+it held. Then the arm goes to its starting posture for a picture from the front and one from above, and the
+wrist camera is brought straight over the place of the step for a close-up. Each of these moments is saved with
+the truth from the judge's side (640 moments). Qwen 3.8 is shown the pictures of one moment with the step's
+sentence and goal and asked whether the goal holds (388 questions: every moment after a try, a quarter of the
+moments before one).
+
+| Moment | Cases | Right, without thinking | Right, with a little thinking |
+|---|---|---|---|
+| before the try: the goal does not hold yet | 68 | 41 | 56 |
+| the gripper has let go, the goal holds | 198 | 192 | 123 |
+| the gripper has let go, the goal does **not** hold | 21 | **2** | **9** |
+| the time ran out with the part still held | 21 | 12 | 16 |
+| tightening over, the screw is driven down | 68 | 56 | 10 |
+| tightening over, the screw is not driven down | 12 | 2 | 11 |
+
+- **Without thinking it says "holds" 321 times in 388.** Its one-sentence description of what it sees repeats the
+  goal ("a grey screw is standing upright in the tail hole") also when the screw lies on its side on the body.
+  Of the 21 parts that the policy let go in the wrong place it caught 2. Those 21 are the cases a supervisor is
+  there for. I looked at three of them (a body tilted on the wheel base, a screw lying on the body, a wing
+  askew): each is plain to a person in the picture from the front.
+- **With a little thinking (7 seconds an answer instead of 2) it turns cautious, not accurate.** It catches 9 of
+  the 21, and now rejects 75 of 198 parts that sit right, among them nearly every screw (9 of 69 accepted).
+- **A driven screw sits 10 mm lower than one that was only put in, and it cannot see that** either way:
+  56 and 2 without thinking, 10 and 11 with.
+- **The close-up changes little.** Without it: 169 of 198 and 6 of 21.
+- **The answer follows the wording more than the picture.** A first version of this test took its pictures at
+  the instant the goal first held, with the hand still over the part, and worded the goals differently ("the
+  body lies down in the tray", "... and the gripper has let go of it"). There Qwen accepted 56 of 126 steps that
+  were done and rejected 21 of 32 that were not. The same pictures with the goals worded as above: 124 of 126
+  and 4 of 32.
+- A flaw that remains in the test: in the starting posture the arm stands over the middle of the table, so the
+  picture from above shows the arm more than the airplane. The pictures from the front and from the wrist are
+  clear.
+
+Answers: `runs/probe-paused.jsonl` (no thinking), `runs/probe-paused-think.jsonl`, `runs/probe-paused-far.jsonl`
+(no close-up), `runs/probe-v1.jsonl` and `runs/probe-v1-reworded.jsonl` (first version). Pictures:
+`data/plane_probe2`, `data/plane_probe`.
+
 ## What is the same and what is not
 
 | | NVIDIA's demo | Here |
