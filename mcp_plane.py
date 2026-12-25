@@ -111,7 +111,7 @@ def wam_act(prompt: str, max_seconds: float = 60) -> dict:
     after watch returns, also while you think, until you call stop_wam."""))
 def watch(seconds: float = 8) -> list:
     """Let the robot run for up to this long (20 at most), returning early on an event (DROPPED, MISSED, stalled,
-    the goal of the step holds, motion ended). Gives new events, robot state, the assembly and fresh camera images.
+    PUSHED, the goal of the step holds, motion ended). Gives new events, robot state, the assembly and fresh camera images.
     Unless the goal of its step holds, the policy keeps moving after watch returns, also while you think, until
     you call stop_wam."""
     return with_pictures(dict(call("watch", seconds=seconds), assembly=assembly()))

@@ -10,6 +10,8 @@ First repair the scene, then let the policy do the step again. You choose what t
      a tightening step that reached its goal: there the drill belongs in the gripper, and step 4 or 8 is next.)
    - The gripper holds the body or the top wing and the step went wrong: `cap_put_down`.
    - A screw or the drill stands somewhere it does not belong: `cap_put_back` with its name.
+   - After PUSHED: what was shoved stays where it is now (nothing puts the rack, the stand or the wheel base
+     back). `move_home` to get the arm off it; a body or top wing that was pushed is taken from where it lies.
    - A screw lies on its side: it cannot be stood up again. If it lies on the airplane or in the way, `cap_clear`
      with its name; otherwise leave it. Two of the four screws are spare: the policy takes another from the rack.
    - The drill lies on its side: `cap_stand_drill` stands it back in its stand. If that fails because the drill

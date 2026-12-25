@@ -159,30 +159,39 @@ Answers: `runs/probe-paused.jsonl` (no thinking), `runs/probe-paused-think.jsonl
 ## The pipeline
 
 ```
-┌────────────────────────────────────┐
-│ Agent: Qwen 3.8 (Ollama)           │  observe → reason → act → verify
-│ run by Claude Code as the harness  │  agent_plane/AGENTS.md, recover skill
-└─────────────────┬──────────────────┘
-                  │ MCP, 17 tools (mcp_plane.py)
-┌─────────────────▼──────────────────┐
-│ Robot server (HTTP, port 8900)     │  robot/robot_server.py
-│ one thread steps the simulator     │  events: DROPPED, MISSED, stalled, goal holds
-└────────┬───────────────────┬───────┘
-         │ wam_act           │ cap_*
-┌────────▼────────┐ ┌────────▼───────┐
-│ Policy          │ │ Programs       │  robot/plane_policy.py
-│ pictures → hand │ │ poses → hand   │  robot/plane_programs.py
-└────────┬────────┘ └────────┬───────┘
-         └─────────┬─────────┘
-┌──────────────────▼─────────────────┐
-│ Isaac Sim: Franka, table, parts,   │  robot/plane_world.py
-│ cameras, the rules of the toy      │  robot/plane_parts.py
-└────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────┐
+│ Agent: Qwen 3.8 (Ollama)                                │  observe → reason → act → verify
+│ run by Claude Code as the harness                       │  agent_plane*/AGENTS.md, recover skill
+└────────────────────────────┬────────────────────────────┘
+                             │ MCP, 17 or 18 tools (mcp_plane.py)
+┌────────────────────────────▼────────────────────────────┐
+│ Robot server (HTTP, port 8900)                          │  robot/robot_server.py
+│ one thread steps the simulator                          │  events: DROPPED, MISSED, stalled, LET GO, goal holds
+└────────┬───────────────────┬───────────────────┬────────┘
+         │ wam_act           │ cap_*             │ check_assembly
+┌────────▼────────┐ ┌────────▼────────┐ ┌────────▼────────┐
+│ Policy          │ │ Programs        │ │ Measurement     │  robot/plane_policy.py, robot/plane_programs.py,
+│ pictures → hand │ │ poses → hand    │ │ depth → scene   │  robot/plane_sight.py
+└────────┬────────┘ └────────┬────────┘ └────────┬────────┘
+         └───────────────────┼───────────────────┘
+┌────────────────────────────▼────────────────────────────┐
+│ Isaac Sim: Franka, table, parts, the rules of the toy,  │  robot/plane_world.py
+│ cameras (front, wrist, above with depth)                │  robot/plane_parts.py
+└─────────────────────────────────────────────────────────┘
 ```
 
 The agent never moves a joint. It starts the policy with one sentence (`wam_act`), watches pictures and a short
 description of the assembly (`watch`), stops the policy (`stop_wam`), and calls programs (`cap_put_back`,
 `cap_stand_drill`, `cap_do_step`, ...) to set right what the policy got wrong.
+
+Where the description of the assembly comes from is the one thing that differs between the three ways the agent
+was run:
+
+| Agent folder | The agent is told where the parts are and which steps hold ... | Server |
+|---|---|---|
+| [agent_plane](agent_plane) | by the simulator, in every answer of `watch` (the twenty runs of the results table) | default |
+| [agent_plane_pictures](agent_plane_pictures) | not at all: pictures, the gripper, the alerts, and a close look with `look_at` | `--no-oracle` |
+| [agent_plane_sight](agent_plane_sight) | by a measurement from the depth camera above the table, when it asks (`check_assembly`) | `--no-oracle` |
 
 ## The assembly
 

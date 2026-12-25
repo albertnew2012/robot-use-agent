@@ -42,7 +42,7 @@ def measured(rows, dumps, noise_mm, rng):
     back, out = {}, []
     for r in rows:
         path = dumps / (r["name"] + ".npz")
-        if not path.exists() or r.get("changed"):
+        if not path.exists():
             continue
         view = dict(np.load(path))
         if noise_mm:

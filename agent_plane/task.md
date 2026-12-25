@@ -9,7 +9,8 @@
 - Positions are in metres: +x away from the robot, +y the robot's left, +z up; the table top is z = 0.
   In the picture from the front the robot faces you: +y is image right, +x is towards you (image down).
 - Gripper width: 0.08 open, below 0.002 closed on nothing, more when holding something.
-- The alerts from `watch` catch only a still arm (stalled) and an empty closed gripper (DROPPED, MISSED).
+- The alerts from `watch` catch only a still arm (stalled), an empty closed gripper (DROPPED, MISSED) and, if
+  this robot's guard is on, something shoved across the table without being held (PUSHED).
   Anything else, such as handling the wrong part, you must notice yourself.
 - The policy was trained on scripted demonstrations of each step. It is known to fail some steps some of the time.
   Do not assume a motion that looks purposeful is the right one.

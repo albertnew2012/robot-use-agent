@@ -29,7 +29,9 @@ its white knob belongs toward the tail. Steps 4 and 8 have the same sentence: af
    the hand first. (After a failure the `recover` skill says where to hand back from.)
 3. **Watch**: `watch` in spells of about 8 seconds. Look at the pictures and at `assembly` in every answer.
 4. **Stop**: when the goal of a step holds (and, except after tightening, the gripper has let go), the policy
-   is stopped for you and `watch` says so. In every other case stopping is yours: `stop_wam` at once when
+   is stopped for you and `watch` says so. If this robot's guard is on, the policy is also paused when it shoves
+   the screw rack, the drill stand, the wheel base or a loose part across the table without holding it (PUSHED):
+   that try has failed. In every other case stopping is yours: `stop_wam` at once when
    something goes wrong, which means an alert (DROPPED, MISSED, stalled), the wrong part in the gripper, a part
    knocked over, the arm far from where the step happens, or a step that is no nearer its goal after 40 seconds.
    A policy that is left running after it has gone wrong makes things worse: it takes further screws out of the
