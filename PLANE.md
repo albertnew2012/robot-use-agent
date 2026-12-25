@@ -1,0 +1,315 @@
+# Toy airplane assembly in Isaac Sim
+
+A study of the agent demo on NVIDIA's GR00T 2 page (`agentic_assembly_plane.mp4`), in which an agent watches a
+learned policy assemble a toy airplane, stops it when it goes wrong, repairs the scene with programs and hands
+back. This is a much smaller version of that demo, built to see the same loop work end to end on one desktop with
+two 24 GB cards: Isaac Sim, a learned policy, programs, and Qwen 3.8 as the agent.
+
+## Results
+
+Twenty layouts that neither the policy nor the agent had met before (seeds 5100 to 5119), the same twenty in every
+row, the same policy (`small_v5`) in every row:
+
+| Who supervises the policy | Assembled | Steps that hold, of 8 | Steps done by the policy | Steps done by a program | Said "done" wrongly | Median time per layout |
+|---|---|---|---|---|---|---|
+| nobody: one try per step, on to the next step only when the goal holds | 4 of 20 | 3.2 | all | none | | 127 s simulated |
+| nobody: up to three tries per step, nothing set right in between | 4 of 20 | 3.5 | all | none | | 180 s simulated |
+| a fixed script: one try per step; if the goal does not hold, tidy up and call the program | 20 of 20 | 8.0 | 131 of 160 | 29 of 160 | | 233 s simulated |
+| **the agent** (Qwen 3.8): watches, stops, repairs, hands back | **20 of 20** | 8.0 | 149 of 160 | 11 of 160 | 0 of 20 | 626 s on the clock (276 s simulated) |
+
+For comparison, NVIDIA's page gives 98 of 100 with the agent and 71 to 84 for the policy alone, on a real robot
+and a much harder version of the task.
+
+What the table says:
+
+- **The policy alone seldom gets through eight steps.** Its first try at a step, from a scene that is in order,
+  reaches the goal 131 times in 160 (82 percent). Eight such steps in a row come to about one airplane in five,
+  which is what was measured.
+- **Trying again blindly does not help.** A failed try usually leaves something the policy seldom met in training: a part
+  let go beside its seat, a screw lying on the table, the drill fallen over. More tries from there reach a third
+  of a step more on average and no more airplanes.
+- **With the agent, all twenty were assembled, and the policy still did 149 of the 160 steps.** The agent stopped
+  the policy 47 times. It then set the scene right (`cap_put_back` 10 times, `cap_clear` 4, `cap_take_off_wing` 4,
+  `cap_stand_drill` 2, `cap_put_down` 2), sometimes brought the hand over the part the step begins with
+  (`approach_object`, 25 times) and started the policy again: 196 policy starts for 160 steps. When a step failed twice it gave that step to a program (`cap_do_step`,
+  11 steps). Before saying "done" it pulled on the wing in every run (`cap_tug_wing`) and saw the whole airplane
+  come up. It never said "done" for an airplane that was not assembled.
+- **A fixed script gets the same count.** This is the honest limit of the result. Whether a step's goal holds is
+  read from the simulator in both rows, and with that knowledge "try the policy, else call the program" needs no
+  language model. What the agent row shows is that the same supervision works when it is not written as code: the
+  agent was given the eight sentences, the tools and a page of advice
+  ([agent_plane/AGENTS.md](agent_plane/AGENTS.md), [the recover skill](agent_plane/.claude/skills/recover/SKILL.md)),
+  and decided each stop and each repair itself from the pictures and the scene description. It also leaves more
+  of the work to the policy than the script does, because it repairs and lets the policy try again.
+- **It is slow.** About ten minutes per airplane for under five minutes of the robot moving. Qwen takes 10 to 15
+  seconds per look, during which the policy keeps going; that is why the server stops the policy by itself when
+  the goal of its step holds (lesson from a trial run that ran out of time).
+
+Step by step, on the same twenty layouts:
+
+| Step | Policy's first try, scene in order (script row) | Policy alone: layouts that got past this step | With the agent: by the policy | With the agent: by a program | With the agent: policy starts |
+|---|---|---|---|---|---|
+| 1 body on the wheel base | 14 of 20 | 13 | 18 | 2 | 23 |
+| 2 screw in the tail hole | 16 of 20 | 13 | 18 | 2 | 27 |
+| 3 tighten the tail screw | 16 of 20 | 11 | 19 | 1 | 25 |
+| 4 drill back | 20 of 20 | 11 | 20 | 0 | 20 |
+| 5 top wing on the body | 9 of 20 | 4 | 19 | 1 | 30 |
+| 6 screw in the wing hole | 17 of 20 | 4 | 17 | 3 | 28 |
+| 7 tighten the wing screw | 19 of 20 | 4 | 18 | 2 | 23 |
+| 8 drill back | 20 of 20 | 4 | 20 | 0 | 20 |
+
+### What still fails, and why
+
+The policy. How its 29 failed first tries ended (`eval/plane_failures.py`, from the traces of the script row):
+
+| How the try ended | Count | Steps | Likely cause |
+|---|---|---|---|
+| the part was let go in the wrong place | 15 | all but the drill's way back | 1 to 2 cm off at the seat or hole, more than the capture rules forgive; the held part hides the target from the wrist camera |
+| still holding the part when the time ran out | 7 | body, tail screw, tightening, wing | not found. In six the hand was still moving about above the airplane; in one it held the body 8 mm above its seat for 44 seconds without letting go |
+| took the drill when told to place the wing | 4 | wing | the wing step begins where the drill was just put back, with the open hand above the drill, which looks like the beginning of a tightening step; the picture wins over the sentence |
+| never closed on the part | 2 | wing | not found; the wing is taken by a knob of 20 by 18 mm, the smallest thing to take after the screws |
+| reached the goal and took the part out again | 1 | body | the policy does not know it is done; with the agent, the server stops it there |
+
+The wing is the weak step (9 of 20). Under the agent it is also the step with the most restarts: 30 starts for 20
+wings, 19 of them placed by the policy in the end. A start under the agent is not much likelier to work than a
+start in the script row (about 6 in 10 against 9 in 20); what makes the difference is that the scene is set
+right after each failure and the policy gets another start.
+
+The agent. It lost no layout here, but:
+
+- It depends on the simulator's description of the scene (`where` in `watch` and `check_assembly`) to know that a
+  step's goal holds. It looks at the pictures and often says what it sees in them, but nothing in these runs
+  shows that it could do without the description. A real robot would need a perception step in its place.
+- Its repairs are programs that read exact positions. Three cases are beyond them and would end a run: a body
+  lying on its side, an airplane pushed out of the arm's reach, a wing whose knob is jammed against the body.
+  None happened in these twenty layouts.
+- It follows the advice it was given ("after two failures at one step, use the program"). When it did something
+  of its own, it was small: opening the gripper to let a held wing settle (layout 5117; the wing landed askew and
+  it then took it off and started the step again).
+- All agent runs before 15:22 on Dec 24 (the LIBERO runs in the README and the trial runs on the airplane) had a
+  stray line in the agent's instructions: Claude Code, used as the harness, had added a note from its own memory
+  of this repo ("10 min cap, one run first, do not make Albert wait"). The launcher now switches that off
+  (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), and the twenty runs above were made without it.
+
+Per-run logs, scores and videos: `runs/agent-5100` to `runs/agent-5119` (`.txt`, `.jsonl`, `.mp4`); the rows
+without an agent: `runs/alone.jsonl`, `runs/alone-retry2.jsonl`, `runs/skills.jsonl`.
+`python3 eval/plane_agent.py "runs/agent-51*.txt"` lists what the agent did in each run.
+
+## What is the same and what is not
+
+| | NVIDIA's demo | Here |
+|---|---|---|
+| Robot | two YAM arms, real | one Franka arm, Isaac Sim 5.1 / Isaac Lab 2.3.2 |
+| Toy | Battat airplane: body, two wings, two screws, a toy drill | the same parts built from boxes: wheel base, body, top wing, four screws, a drill |
+| Handling | parts are turned over, held by one arm and worked on by the other | everything from above; nothing is turned over |
+| Start | parts dumped on the table | parts laid out at random places and turns; screws stand in a rack, the drill in a stand |
+| Policy | GR00T 2, post-trained on teleoperation | a small policy trained from scratch on scripted demonstrations; GR00T N1.7 was fine-tuned too and did not get far enough (below) |
+| Agent | a reasoning model with tools | Qwen 3.8 through Ollama, with Claude Code as the harness |
+| Agent's tools | policy (start, stop, mode), cameras, CaP programs | the same three kinds |
+| Fits | real chamfers, a real thread, a real socket | rules of the simulator (next section) |
+
+## The pipeline
+
+```
+┌────────────────────────────────────┐
+│ Agent: Qwen 3.8 (Ollama)           │  observe → reason → act → verify
+│ run by Claude Code as the harness  │  agent_plane/AGENTS.md, recover skill
+└─────────────────┬──────────────────┘
+                  │ MCP, 17 tools (mcp_plane.py)
+┌─────────────────▼──────────────────┐
+│ Robot server (HTTP, port 8900)     │  robot/robot_server.py
+│ one thread steps the simulator     │  events: DROPPED, MISSED, stalled, goal holds
+└────────┬───────────────────┬───────┘
+         │ wam_act           │ cap_*
+┌────────▼────────┐ ┌────────▼───────┐
+│ Policy          │ │ Programs       │  robot/plane_policy.py
+│ pictures → hand │ │ poses → hand   │  robot/plane_programs.py
+└────────┬────────┘ └────────┬───────┘
+         └─────────┬─────────┘
+┌──────────────────▼─────────────────┐
+│ Isaac Sim: Franka, table, parts,   │  robot/plane_world.py
+│ cameras, the rules of the toy      │  robot/plane_parts.py
+└────────────────────────────────────┘
+```
+
+The agent never moves a joint. It starts the policy with one sentence (`wam_act`), watches pictures and a short
+description of the assembly (`watch`), stops the policy (`stop_wam`), and calls programs (`cap_put_back`,
+`cap_stand_drill`, `cap_do_step`, ...) to set right what the policy got wrong.
+
+## The assembly
+
+Eight steps. Each has one sentence that the policy was trained on:
+
+| Step | Sentence | Goal |
+|---|---|---|
+| 1 | put the airplane body on the wheel base | the body lies in the tray of the wheel base |
+| 2 | put a screw in the tail hole | a screw stands in the tail hole, its head 10 mm high |
+| 3 | tighten the tail screw with the drill | that screw is down and holds (the drill is still in the hand) |
+| 4 | put the drill back in its stand | the drill stands in its stand |
+| 5 | put the top wing on the airplane body | the wing lies between the two ridges, hole toward the nose |
+| 6 | put a screw in the wing hole | a screw stands in the wing hole |
+| 7 | tighten the wing screw with the drill | that screw is down and holds |
+| 8 | put the drill back in its stand | the drill stands in its stand |
+
+The airplane counts as assembled when both screws are tight and hold the wheel base and the top wing.
+
+### What is a rule of this simulator and not physics
+
+The parts are boxes with sharp edges, and the policy sees the table through two cameras of 256 pixels. Before
+the last three rules below were added, the policy alone put the body on in 1 of 22 tries and tightened a screw in
+1 of 44; they stand in for what a real toy has. All are in `robot/plane_world.py`.
+
+| Rule | What it stands in for | Why it was needed |
+|---|---|---|
+| Tightening: the drill's bit on a screw's head for one second makes the screw sink by 10 mm | a thread | none in the simulator |
+| Holding: the parts a tightened screw goes through are joined, as they lie at that moment | a tight screw | the same |
+| A body or top wing let go within 20 mm and 12 degrees of its seat slides in (`SLIDE_IN`) | rounded edges | the tray forgives 4 mm; the policy let go 12 to 17 mm off |
+| A screw let go standing within 12 mm of a free hole slides in (`SCREW_IN`) | countersunk holes | the held screw hides the hole from the wrist camera |
+| The bit turns a screw from up to 20 mm off its head; the drill slides into its stand from 25 mm (`DRILL_ON`, `DRILL_IN`) | a wide socket, a cup | the bit is under the drill, where neither camera sees it |
+
+The scripted programs do not need these rules: they read exact positions from the simulator and place to a
+millimetre. That is also why they are not a fair model of a camera-driven robot, and why the agent's checks
+(`check_assembly`) read the simulator's own state here, not pictures.
+
+## The programs (the CaP side)
+
+`robot/plane_programs.py`. A program talks to a "mover" that can move the hand, work the gripper and say where a
+part is. The same programs serve three times:
+
+- **as demonstrations**: run one after the other, recorded, they are what the policy learns from
+  (`train/record_plane_demos.py`);
+- **as repairs for the agent**: `put_back`, `put_down`, `clear`, `stand_drill` (a fallen drill is taken near its top,
+  the hand tips over until the drill hangs bit down, and it goes into its stand from the side), `take_off_wing`,
+  `tug_wing` (the final check: pull the wing up 2 cm and see whether the airplane comes along);
+- **as takeover**: `finish(step)` does a step from wherever a policy left things. It has two halves:
+  `make_ready` (put away what the hand holds wrongly, clear a screw that lies on the airplane, lay an askew part
+  flat, stand the drill up) and `do_step` (the step in the ordinary way). `cap_do_step` is `finish`.
+
+Taking and placing depend only on where the hand is, not on how it got there: right above the part it goes
+down, near and higher it goes sideways, anywhere else it first rises to the travelling height. That matters for
+learning (below).
+
+## The policy
+
+### GR00T N1.7, fine-tuned: not enough training on this machine
+
+GR00T N1.7 was fine-tuned first, from the LIBERO checkpoint in `~/Desktop/Isaac-GR00T` (the same arm, two
+cameras and kind of action), with that repo's own code and `train/finetune_groot_24gb.py` as a thin wrapper.
+
+| | |
+|---|---|
+| What trains | the action head, 1.62 billion weights; the backbone stays frozen |
+| Memory | NVIDIA's defaults need about 32 GB. With the backbone loaded in bfloat16 and Adafactor in place of AdamW: 19 GB at batch 8, 22 GB at batch 24 |
+| Speed on one RTX 3090 | 1.3 steps a second at batch 24: 31 samples a second, 2.7 million a day |
+| NVIDIA's LIBERO fine-tune | 8 GPUs, 20000 steps of 640 samples: 12.8 million samples |
+| Here, all runs together | about 0.9 million samples (7 percent of that), 0.72 million of them in the last run of 30000 steps |
+
+After the first 0.1 million samples the policy completed 0 of 12 steps on new layouts and 0 of 5 on layouts it
+was trained on, although on recorded pictures its actions came close to the recorded ones: the data path was
+right, the fit was not. After the last run it completed 1 of 24 steps on four layouts (it put the body on once).
+It goes to the right part and now and then takes a screw, but arrives 2 to 5 cm off and hovers. That is where
+the small policy was after its first 10000 steps.
+
+Two things are not settled by this. The last GR00T run was trained before most of the lessons in the table
+below were known (its data had only the pauses taken out, and no takeover episodes). And the first card was then
+needed for the agent's language model, so GR00T did not get a second day. `train/plane_to_lerobot.py` writes the
+recordings as a GR00T dataset with the same filters as the small policy's trainer, for whoever has the cards.
+
+### The small policy
+
+`robot/small_policy.py`, trained by `train/train_small.py`. Two pictures (front and wrist camera, 256 pixels),
+the hand's state and the step's sentence go in; the next 24 actions come out, of which 8 are carried out before
+it is asked again. It is the recipe of ACT (Zhao et al. 2023) without its variational part: a ResNet-18 per
+camera (torchvision's ImageNet weights), a transformer encoder over the picture patches, a decoder with one query
+per future action, an L1 loss. 25 million weights. It trains at about 7 steps a second with 64 samples each on
+one card, and answers in 12 ms inside the simulator's own process. The sentence is not read as language: each
+sentence has a learned vector.
+
+### Demonstrations: what had to be right before the policy did anything
+
+The first 160 layouts of scripted demonstrations (960 episodes, half a million steps) were not enough by
+themselves, and not because of their number. Each line below is something that kept a policy from working, found
+by looking at traces of what it did (`trace.jsonl` in every run folder):
+
+| What the policy did | Cause | What was changed |
+|---|---|---|
+| stopped short of a part and stood still | the demonstrations pause (waiting on the gripper, a still second at the end of a step); seeing one moment at a time, the policy learned to stand still | pauses are left out of the training data, as in LIBERO's "no_noops" data (`plane_record.pausing`) |
+| hovered above a part, going down and up | a hand that started low first rose, also right above the part, where it otherwise comes down | programs that depend only on where the hand is; old episodes begin after that rise (`late_start`) |
+| went on to other steps, moved the wing when told to tighten | one layout in five was recorded under one sentence for the whole assembly, which teaches to read the step from the scene | those episodes carry their step's sentence; the sentence also goes to every action query |
+| carried a held body back to the table | takeover episodes contained the repairs (lay an askew body flat first) under the step's sentence | repairs are not recorded (`make_ready`); old takeover episodes begin after them (`after_repairs`) |
+| took the drill and put it straight back | holding the drill above its stand looks the same just after taking it and just before putting it back | putting the drill back became a step of its own, with its own sentence |
+| let go 1 to 2 cm beside seats, holes and screw heads | the held part hides the target from the wrist camera; the front camera sees about 5 mm per pixel | the capture rules above |
+
+### Takeover demonstrations (DAgger with programs as the expert)
+
+`train/record_plane_fixes.py`. The policy is given a step's sentence on a new layout and works, unrecorded,
+until the goal holds, it stops moving, its time is up, or (30 percent of the time) a moment picked at random.
+If the goal does not hold, a person's hand sets fallen screws and a fallen drill right (`world.tidy()`, not
+recorded), the programs make ready (not recorded) and then do the step (recorded). So the dataset gains the
+situations the policy really gets into, with the way to the goal from them. The log of such a round is also a
+test of the policy on layouts it has never seen.
+
+What the policy did by itself in each round, on layouts it had never seen (`eval/plane_rounds.py`; tries that were
+cut off at random are not counted):
+
+| Round | Policy that tried | Layouts | Body | Tail screw | Tighten tail | Drill back | Wing | Wing screw | Tighten wing | Drill back |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | base demos only, 25000 steps | 35 | 1 of 22 | 3 of 20 | 1 of 23 | (one step with tightening) | 0 of 23 | 10 of 20 | 0 of 21 | |
+| 2 | base demos only, 40000 steps | 30 | 16 of 21 | 4 of 17 | 0 of 19 | | 7 of 22 | 8 of 19 | 0 of 21 | |
+| 3 | + round 1, repairs still inside | 32 | 11 of 22 | 9 of 18 | 1 of 18 | | 9 of 22 | 11 of 18 | 1 of 11 | |
+| 4 | base demos only, 40000 steps | 83 | 20 of 28 | 23 of 31 | 1 of 59 | | 12 of 27 | 18 of 24 | 10 of 55 | |
+| 5 | + rounds 1 to 4, eight steps | 47 | 26 of 39 | 34 of 38 | 32 of 38 | 38 of 43 | 14 of 32 | 28 of 35 | 35 of 40 | 39 of 41 |
+
+The rounds differ in more than the policy: the body and wing rule came before round 2, the screw rule before
+round 3 (8 mm) and round 4 (12 mm), the drill rules and the eight steps before round 5. So the table shows the
+whole system getting there, not the policy alone. Rounds 1 to 4 gave 644 takeover episodes, round 5 another 136.
+
+## Run it
+
+Isaac Lab 2.3.2 with Isaac Sim 5.1 in `~/isaaclab-env`; the repo's own `.venv` for the agent's tools; Ollama with
+`qwen3.8-agent` (see the README) for the agent. Everything from the repo's root.
+
+    # the simulator behind the robot server, with the small policy inside it (it renders on the display card)
+    ./run_plane.sh --seed 5100 --policy small:checkpoints/small_v5/policy.pt
+
+    # one layout with the agent: new layout, agent, score, video  ->  runs/TAG.txt, runs/TAG.jsonl, runs/TAG.mp4
+    LIMIT=1500 ./run_plane_case.sh 5100 TAG
+
+    # the policy without an agent, on the same layouts (a second server, without the agent's cameras)
+    ./run_plane.sh --seed 5100 --policy small:checkpoints/small_v5/policy.pt --port 8910 --no-agent-cameras --free-programs
+    python3 eval/plane_eval.py --mode steps --seeds 5100:5120 --url http://127.0.0.1:8910 --tag alone
+    python3 eval/plane_eval.py --mode steps --retries 2 --seeds 5100:5120 --url http://127.0.0.1:8910 --tag alone-retry2
+    python3 eval/plane_eval.py --mode skills --tidy --seeds 5100:5120 --url http://127.0.0.1:8910 --tag skills
+
+    # the table
+    python3 eval/plane_table.py "agent-51*" runs/alone.jsonl runs/alone-retry2.jsonl
+    python3 eval/plane_agent.py "runs/agent-51*.txt"          # what the agent did in each run
+    python3 eval/plane_failures.py "runs/skills-51*"          # how the policy's failed tries ended
+
+Making the policy:
+
+    train/record_all.sh 2000 40 4 data/plane2                 # scripted demonstrations: 160 layouts, four simulators
+    CUDA_VISIBLE_DEVICES=1 ~/isaaclab-env/bin/python train/train_small.py data/plane2/w* --out checkpoints/small_v1n
+    train/record_fixes_all.sh 3100 40 4 data/plane_fix1 small:checkpoints/small_v1n/policy.pt    # a takeover round
+    CUDA_VISIBLE_DEVICES=1 ~/isaaclab-env/bin/python train/train_small.py data/plane2/w* data/plane_fix1/w* \
+        --out checkpoints/small_v2 --init checkpoints/small_v1n/policy.pt --steps 25000 --lr 1e-4 --boost 3
+    python3 eval/plane_rounds.py data/plane_fix1              # what the policy did by itself in that round
+
+`data/`, `checkpoints/` and `runs/` are not in git: recordings (about 20 GB), policies and run logs stay on this
+machine.
+
+## Files
+
+| File | What it is |
+|---|---|
+| [robot/plane_parts.py](robot/plane_parts.py) | the parts as boxes and capsules, and where they fit |
+| [robot/plane_world.py](robot/plane_world.py) | the scene in Isaac Sim: arm, table, parts, cameras, the rules |
+| [robot/plane_programs.py](robot/plane_programs.py) | the programs: the eight steps, the repairs, `finish` |
+| [robot/plane_policy.py](robot/plane_policy.py) | the policies as the server uses them: GR00T (client), the small policy, a scripted stand-in |
+| [robot/small_policy.py](robot/small_policy.py), [train/train_small.py](train/train_small.py) | the small policy and its training |
+| [robot/plane_record.py](robot/plane_record.py), [train/record_plane_demos.py](train/record_plane_demos.py), [train/record_plane_fixes.py](train/record_plane_fixes.py) | recording: scripted demonstrations, takeovers, and what is left out of them for training |
+| [train/plane_to_lerobot.py](train/plane_to_lerobot.py), [train/finetune_groot_24gb.py](train/finetune_groot_24gb.py) | the same recordings as a GR00T dataset; fine-tuning GR00T N1.7 on a 24 GB card |
+| [mcp_plane.py](mcp_plane.py), [agent_plane/](agent_plane/) | the agent's tools, its guide and its recovery skill |
+| [eval/plane_eval.py](eval/plane_eval.py), [eval/plane_table.py](eval/plane_table.py), [eval/plane_rounds.py](eval/plane_rounds.py) | runs without an agent, the results table, and the table of takeover rounds |
+| [eval/plane_agent.py](eval/plane_agent.py), [eval/plane_failures.py](eval/plane_failures.py) | what the agent did in each run; how the policy's failed tries ended |
+| [run_plane.sh](run_plane.sh), [run_plane_case.sh](run_plane_case.sh) | the simulator behind the robot server; one layout with the agent |
