@@ -327,6 +327,29 @@ assembled. The three that were not show what a weak policy does to its superviso
 to where the programs cannot reach it, the body to the far edge of the table once (layout 5108), the screw rack
 up against the robot's base twice (5101, 5109).
 
+**With the agent over it** (the agent of the twenty runs, told the scene by the simulator; three layouts, 50
+minutes allowed for each):
+
+| Layout | Outcome | Time on the clock | Steps by GR00T | Steps by a program | Times the agent stopped GR00T |
+|---|---|---|---|---|---|
+| 5100 | assembled, "done" after the pull check | 1746 s | 4 (both tightenings, drill back twice) | 4 | 8 |
+| 5101 | not assembled: 1 of 8 steps when the time ran out | 3000 s | 0 | 1 | 5 |
+| 5102 | assembled, "done" after the pull check | 985 s | 5 | 3 | 7 |
+
+This is the whole stack of NVIDIA's picture on this machine: Isaac Sim, a fine-tuned GR00T as the policy, programs,
+and a language model deciding between them. All 26 of the agent's decisions to go on or to try a step again
+were right (`eval/plane_verdicts.py`), and it never said "done" wrongly. The layout it lost it lost the same way
+as the script: while it watched GR00T "circling the rack" for 37 seconds, GR00T dragged the screw rack 16 cm
+toward the robot. The description the agent gets lists the screws, not the rack, so nothing told it; afterwards
+the program could not reach the screws (four tries), and the agent's own attempt with the bare hand ended with
+the rack lifted onto the airplane.
+
+That is a job for the harness, not for the language model, which looks once in ten seconds. The server now
+has a guard (`--guard`): a policy that moves the rack or the stand 3 cm, the wheel base 4.5 cm, or a body or
+wing 5 cm without holding it, is paused with the alert PUSHED. The limits come from the recorded runs: under
+the small policy the rack never moved more than 1.2 cm and the wheel base 3.4 cm in a whole run, under GR00T
+23 cm and 7 cm.
+
 The curve is still rising, and at 16 percent of NVIDIA's own fine-tuning budget for LIBERO. `train/plane_to_lerobot.py`
 writes the recordings as a GR00T dataset with the same filters as the small policy's trainer;
 `checkpoints/plane_v3/checkpoint-50000` is the model of the last row.
