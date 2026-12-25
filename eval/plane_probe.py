@@ -135,7 +135,7 @@ def sight(args):
     which really do. Server with --no-oracle, as for make --when paused."""
     robot = Robot(args.url)
     out = pathlib.Path("runs") / ("probe-%s.jsonl" % args.tag)
-    dumps = pathlib.Path("tmp/sight/probe").resolve()
+    dumps = pathlib.Path("data/plane_sight").resolve()
     dumps.mkdir(parents=True, exist_ok=True)
     first, last = (int(v) for v in args.seeds.split(":"))
 
@@ -148,8 +148,6 @@ def sight(args):
                    seconds=round(time.time() - start, 1), measured=report["objects"], notes=report.get("notes"))
         if was != holds:
             row["changed"] = True  # the looking itself moved something
-        if row["said"] == holds:
-            (dumps / (name + ".npz")).unlink()  # kept only where measurement and truth differ
         with open(out, "a") as f:
             f.write(json.dumps(row) + "\n")
         return row
