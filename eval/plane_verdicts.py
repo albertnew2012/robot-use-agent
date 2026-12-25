@@ -51,7 +51,7 @@ def truth(parts, held, memory):
             up = r[2] - (top - P.SCREW_SHAFT - P.SCREW_SINK)
             if abs(r[0] - x) < 0.004 and abs(r[1] - y) < 0.004 and -0.003 < up < 0.016:
                 ups.append(up)
-        state[hole] = (bool(ups), bool(ups) and min(ups) < 0.003)
+        state[hole] = (bool(ups), bool(ups) and min(ups) < 0.006)  # a driven screw is down by 10 mm; some stop 3 mm short
     d = rel(parts, "drill", "drill_stand")
     home = math.hypot(d[0], d[1]) < 0.012 and abs(d[2] - (P.STAND_TOP - P.DRILL_BIT)) < 0.006 and held != "drill"
     memory["back"] = memory.get("back", False) or (home and state["tail"][1])

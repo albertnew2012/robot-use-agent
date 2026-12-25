@@ -100,11 +100,13 @@ def deck_of(pts, mask, xyz):
         lo, hi = off[~upper].mean(), off[upper].mean()
     if 0.005 < hi - lo < 0.011:  # deck and rim both seen
         use, drop = (pts[~upper], 0.0) if (~upper).sum() >= 60 else (pts[upper], 0.008)
+        rim = pts[upper]
     else:  # one level: the deck if it shows as broad patches, the rim if as a frame 6 mm wide
         broad = xyz[ndimage.binary_erosion(mask, structure=np.ones((3, 3)), iterations=2)]
         use, drop = (pts, 0.0) if len(broad) >= 60 else (pts, 0.008)
+        rim = None if len(broad) >= 60 else pts
     height, tilt, normal = level(use, first=0.004)
-    return (lambda p: height(p) - drop), tilt, normal
+    return (lambda p: height(p) - drop), tilt, normal, rim
 
 
 def shape(pts):
@@ -150,8 +152,8 @@ def measure(view, smooth=0):
     low_mask = m["red"] & (z > 0.017) & (z < 0.054)
     low_red = xyz[low_mask]
     if len(low_red) > 100:
-        deck, tilt, normal = deck_of(low_red, low_mask, xyz)
-        base = dict(deck=deck, tilt=tilt, normal=normal, middle=np.median(low_red[:, :2], 0))
+        deck, tilt, normal, rim = deck_of(low_red, low_mask, xyz)
+        base = dict(deck=deck, tilt=tilt, normal=normal, middle=np.median(low_red[:, :2], 0), rim=rim)
         flat = abs(float(deck(base["middle"])) - 0.032) < 0.003 and tilt < 1.5
         seen["wheel_base"] = dict(where="on the table" if flat else "on the table but not flat: something is under it",
                                   position=at(base["middle"]), tilt_degrees=round(tilt))
@@ -178,8 +180,19 @@ def measure(view, smooth=0):
         explained |= m["pale"] & on_body & ((np.abs(bx + 0.010) < 0.008) | (np.abs(bx - 0.066) < 0.008)) & (over_body < 0.012)  # ridges
         over_base = base is not None and np.linalg.norm(body["middle"] - base["middle"]) < 0.10
         # Level on the rim it would be 8 mm too high. The simulator's own check passes a body that is down at its
-        # middle and 2 to 3 degrees off level (one end on something), so 6 mm and 4 degrees here.
-        seated = bool(over_base and abs(body["top"] - float(base["deck"](body["middle"])) - P.BODY_TOP) < 0.006 and
+        # middle and 2 to 3 degrees off level (one end on something), so 6 mm and 4 degrees here. That alone also
+        # passes a body that lies 20 mm along the tray with its nose up on the end of the rim (seen in an agent
+        # run), so the body's middle must also be over the tray's middle: the rim is a frame around the tray,
+        # as long as the body and 20 mm wider, and it shows on both sides of a body that sits in it.
+        # (Not once the top wing is on: it hides the middle of the rim. By then the body has been judged.)
+        centred = True
+        wing_up = int((m["red"] & (z >= 0.054)).sum()) > 150
+        if over_base and not wing_up and base["rim"] is not None and len(base["rim"]) >= 60:
+            along, across = in_frame(base["rim"][:, :2], body["middle"], body["axis"])
+            off = [(np.percentile(v, 1) + np.percentile(v, 99)) / 2 for v in (along, across)]
+            centred = abs(off[0]) < 0.013 and abs(off[1]) < 0.008  # what the rim shows of itself varies by a few mm
+            body["off_tray"] = off
+        seated = bool(over_base and centred and abs(body["top"] - float(base["deck"](body["middle"])) - P.BODY_TOP) < 0.006 and
                       between(body["normal"], base["normal"]) < 4.0)
         if seated:
             where = "in the tray of the wheel base"
@@ -188,6 +201,8 @@ def measure(view, smooth=0):
         elif over_base:
             where = "on the wheel base but not down in its tray: its top is %d mm too high and %d degrees off level" % (
                 round(1000 * (body["top"] - float(base["deck"](body["middle"])) - P.BODY_TOP)), round(between(body["normal"], base["normal"])))
+            if not centred:
+                where += ", and it lies %d mm off the tray's middle" % round(1000 * float(np.hypot(*body["off_tray"])))
         else:
             where = "not lying flat: it leans on something"
         body["seated"] = seated
