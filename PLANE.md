@@ -259,10 +259,28 @@ cut off at random are not counted):
 | 3 | + round 1, repairs still inside | 32 | 11 of 22 | 9 of 18 | 1 of 18 | | 9 of 22 | 11 of 18 | 1 of 11 | |
 | 4 | base demos only, 40000 steps | 83 | 20 of 28 | 23 of 31 | 1 of 59 | | 12 of 27 | 18 of 24 | 10 of 55 | |
 | 5 | + rounds 1 to 4, eight steps | 47 | 26 of 39 | 34 of 38 | 32 of 38 | 38 of 43 | 14 of 32 | 28 of 35 | 35 of 40 | 39 of 41 |
+| 6 | + rounds 1 to 5 (`small_v5`) | 135 | 60 of 95 | 86 of 106 | 78 of 113 | 119 of 125 | 46 of 110 | 87 of 109 | 87 of 102 | 118 of 122 |
 
 The rounds differ in more than the policy: the body and wing rule came before round 2, the screw rule before
 round 3 (8 mm) and round 4 (12 mm), the drill rules and the eight steps before round 5. So the table shows the
-whole system getting there, not the policy alone. Rounds 1 to 4 gave 644 takeover episodes, round 5 another 136.
+whole system getting there, not the policy alone. Rounds 1 to 4 gave 644 takeover episodes, round 5 another 136,
+round 6 another 393. Rounds 5 and 6 ran under the same rules, on different layouts, and the newer policy's rates
+are no higher: the top wing stays the weak step (14 of 32, then 46 of 110).
+
+### One more round after the evaluation: `small_v6`
+
+Round 6 was recorded with `small_v5` after the evaluation above, and `small_v6` was trained from `small_v5` on
+everything up to round 6 (2591 episodes, 20000 more steps). The same twenty layouts, no agent:
+
+| Policy | Trained on | Alone: assembled | Alone: steps that hold, of 8 | First tries that reach the goal (script row) | Top wing, first try |
+|---|---|---|---|---|---|
+| `small_v5` | base + rounds 1 to 5 | 4 of 20 | 3.2 | 131 of 160 | 9 of 20 |
+| `small_v6` | base + rounds 1 to 6 | 6 of 20 | 4.0 | 144 of 160 | 13 of 20 |
+
+Twenty layouts are few: 6 against 4 airplanes is within what chance gives, and the two policies assembled
+different layouts (only 5106 is in both lists). The first tries are the steadier number, 90 percent against
+82. Eight steps at 90 percent each still come to about four airplanes in ten, so a policy of this kind needs
+its supervisor for a long while yet. The agent runs above were made with `small_v5` and were not repeated.
 
 ## Run it
 
