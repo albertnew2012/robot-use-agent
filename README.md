@@ -10,6 +10,12 @@ agent (Claude Code) --MCP--> mcp_server.py --HTTP--> robot/robot_server.py --> w
                                                               +--> SAM 3 (finds things), cuRobo (plans arm paths)
 ```
 
+## The toy airplane in Isaac Sim
+
+The assembly demo on the GR00T 2 page, much reduced: one Franka arm in Isaac Sim, a small learned policy, the
+same kind of programs, and Qwen 3.8 as the agent. On 20 new layouts the policy assembled 4 airplanes by itself
+and 20 with the agent watching, stopping and repairing. Write-up, numbers and how to run it: [PLANE.md](PLANE.md).
+
 ## Run it (mock world, no GPU)
 
 Python 3.10+.
