@@ -16,7 +16,9 @@ for f in sorted(glob.glob(pat)):
     m = re.search(r"layout (\d+), (\d+) s", lines[0]); seed, wall = int(m.group(1)), int(m.group(2))
     score = json.loads(lines[1])
     runs += 1; secs.append(wall); sims.append(score.get("sim_seconds", 0))
-    prog = [k for k in steps if score["stage_by"].get(k) == "program"]
+    # Steps the agent gave to a program: its cap_do_step calls. (The server's own bookkeeping also says "program"
+    # for a part that settled into its seat while a program moved the hand away, as happens after a LET GO pause.)
+    prog = [m.group(1) for m in (re.search(r'CALL \d+\s+cap_do_step .*?"step": "(\w+)"', l) for l in lines) if m]
     for k in prog: by_prog[k] += 1
     for k, v in score.get("policy_starts", {}).items(): starts[k] += v
     calls = [re.match(r"CALL \d+\s+(\w+)", l).group(1) for l in lines if l.startswith("CALL")]
