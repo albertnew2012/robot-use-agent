@@ -42,7 +42,11 @@ def with_agent(tags, name):
                 claim = e.get("result") or claim
         admits = bool(re.search(r"\b(not (been )?(solved|complete|completed|assembled|reached|achieved|finished)|failed|unable|could not|cannot be|incomplete)", claim[:600], re.I))
         holds = [k for k in STEPS if s["stages"].get(k)]
-        by = [s["stage_by"].get(k) for k in holds]
+        # A step counts as a program's if the agent gave it to one (cap_do_step). The server's own note of who
+        # was moving when a goal first held would also say "program" for a part that settled into its seat while
+        # the hand was moved away for a look, as happens in the runs without the simulator's description.
+        given = set(re.findall(r'CALL \d+\s+cap_do_step .*?"step": "(\w+)"', "\n".join(head)))
+        by = ["program" if k in given else "policy" for k in holds]
         won = bool(s["success_now"])
         out["layouts"] += 1
         out["assembled"] += won
