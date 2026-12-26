@@ -413,7 +413,7 @@ Taking and placing depend only on where the hand is, not on how it got there: ri
 down, near and higher it goes sideways, anywhere else it first rises to the travelling height. That matters for
 learning (below).
 
-Most of the airplanes the agent lost without the simulator's description were lost in a repair, so three
+Most of the airplanes the agent lost without the simulator's description were lost in a repair, so four
 programs were hardened after those runs, each checked on scenes staged for it and not yet in any agent run:
 
 | Program | What went wrong | What it does now | Staged check |
@@ -421,6 +421,8 @@ programs were hardened after those runs, each checked on scenes staged for it an
 | `clear` (a screw lying where it is in the way) | with the screw's head on the wheel base the fingers closed on the base as well: in an agent run that shoved the wheel base 5 cm and tipped the body over, in the staged scene it dragged the airplane 13 cm | lets go when it has closed on more than a screw's width; backs off when the fingers land on something; then pushes the screw to open table with the closed fingers | a screw in the tray, with its head on the wheel base, on the wheel base, against the seated body, on two layouts: 8 of 8 cleared, the body stays seated, the wheel base moves 1.3 cm at most |
 | the body step | put the body down on a screw that lay in the tray, and put a body that lay on its side into the tray rolled over, where it jams | clears a screw from the tray first; a body on its side is righted first | the screw in the tray: cleared and the body seated |
 | `right_body` (new; part of the body step) | nothing could right a body that lay on its side | takes it by its two faces (45 mm), lifts it, turns it 50 degrees in the air and sets it down with its lower edge just above the table, where it falls onto its underside | a body on its side at four angles on two layouts: righted 6 times in 8 and then seated; the two misses leaned on another part, which it reports |
+
+| the wing step and `take_off_wing` | the policy's commonest way to lose an airplane at the end: it drops the top wing in front of the nose, leaning on the wheel base, and "the knob of the top wing could not be taken where it lies" | a wing that leans, or whose knob cannot be taken, is taken by its two long edges with the hand tilted as the wing lies, or pushed off what it leans on, and laid flat on a free spot; then by the knob as usual | the wing set down on and in front of the nose on two layouts: seated 5 times in 8 (before: once); of the five that leaned as in the lost runs, 4. A wing lying level on top of the nose is still not taken |
 
 Pushing the body over was tried first and only slid it. 50 degrees is past the 42 at which the body tips by
 itself and as far as the hand can turn without its housing meeting the table.
