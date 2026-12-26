@@ -143,6 +143,34 @@ Answers: `runs/probe-paused.jsonl` (no thinking), `runs/probe-paused-think.jsonl
 (no close-up), `runs/probe-v1.jsonl` and `runs/probe-v1-reworded.jsonl` (first version). Pictures:
 `data/plane_probe2`, `data/plane_probe`.
 
+### The agent with pictures only
+
+The agent of the results table on a server that tells it nothing about the scene (`--no-oracle`), with only its
+own eyes to check a step: pictures, the hand's position, the gripper's width, the alerts, and `look_at`, which
+moves the arm out of the way and brings the wrist camera over a place. The policy is paused when the gripper
+lets go (LET GO). Guide: [agent_plane_pictures/AGENTS.md](agent_plane_pictures/AGENTS.md). Six of the twenty
+layouts (5100 to 5105), `small_v5`, 25 minutes each; the batch was cut short to give the time to the runs below.
+
+| | Told by the simulator (same six layouts) | Pictures only |
+|---|---|---|
+| Assembled | 6 of 6 | 6 of 6 |
+| ... and declared so after the pull check | 6 | 4 |
+| ... assembled, but out of time first | 0 | 2 |
+| Said "done" wrongly | 0 | 0 |
+| Went on to a later step, and how often every step before really held | 42, always | 31, always |
+| Tried a step again, and how often it really had not held | 7, always | 6, 3 times |
+| Median time on the clock | 577 s | 1231 s |
+
+- **It got all six, and that is weaker evidence than it looks.** On these six layouts the policy never let a
+  part go in a wrong place, which is the case Qwen missed 19 times in 21 in the picture test. Every failure
+  that did happen showed in something other than a picture: a stall alert, a hand that never left the drill's
+  stand, a gripper that stayed open.
+- **What it cannot see costs time.** All three steps it repeated without need were tightenings: it could not
+  tell that the screw was down, so it had the policy tighten again. With `look_at` after every step it took
+  twice as long as the agent that is told.
+- So this row says that Qwen can keep a mostly working policy on its way from pictures and numbers. It does not
+  say that Qwen can verify the assembly from pictures; the picture test above says it cannot.
+
 ### A depth camera in place of the description
 
 NVIDIA's diagram has a third kind of thing beside the policy and the programs: providers of perception. Here
