@@ -22,7 +22,7 @@ First repair the scene, then let the policy do the step again. You choose what t
    top_wing), then `wam_act` with the sentence of the step. The policy tends to take what is under the gripper.
 4. If the policy fails at the same step a second time, do that step with `cap_do_step`, and go on with the next.
    `cap_do_step` starts from wherever things stand: it uses the right part if the gripper holds it, puts a wrong
-   one away, and clears a screw that lies on the airplane. It cannot right a body that lies on its side, reach an
+   one away, and clears a screw that lies on the airplane. It rights a body that lies flat on its side, but not one that leans on another part. It cannot reach an
    airplane that was pushed to the far edge of the table, or take a wing whose knob is jammed against another
    part: if it reports one of these, say that the assembly failed and why.
 5. Look again (`check_assembly`, or `look_at` for a close picture with an empty gripper) until you see
