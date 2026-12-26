@@ -55,6 +55,10 @@ How steps 3 and 7 end depends on the drill:
    wrong part in the gripper, a part knocked over, the arm far from where the step happens, or a step that is no
    nearer its goal after 40 seconds. A policy that is left running after it has gone wrong makes things worse:
    it takes further screws out of the rack and knocks the drill over.
+   If you stop it while the gripper holds a part, never open the gripper yourself while the part hangs in the
+   air: a body that falls lands leaning or on its side, and nothing here can right a body that lies on its
+   side. Lay it down with `cap_put_down` (body, top wing) or bring it back with `cap_put_back` and `held`
+   (screw, drill).
 5. **Verify**: `check_assembly`, and read the step's entry under `steps` (last column of the table) and the
    part's `where`. Goal reached: next step. Otherwise: the `recover` skill, then this step again.
    While the gripper holds a part, that part is not measured ("not seen"): that is not a failed step by itself,

@@ -398,8 +398,9 @@ class Robot:
 
     def sight(self, dump=""):
         """The airplane as the depth camera above the table measures it (robot/plane_sight.py): no simulator state.
-        The arm first goes home and swings aside, out of that camera's view, and comes back afterwards; what the
-        gripper holds goes along and is not seen. dump: also save the camera's data to this file (for tests)."""
+        The arm first goes home and swings aside (to the other side as well if it still reaches into the picture
+        of the table), and comes back afterwards; what the gripper holds goes along and is
+        not seen. dump: also save the camera's data to this file (for tests)."""
         if not hasattr(self.world, "top_view") or "birdview" not in self.world.cams:
             return {"error": "not available in this world"}
         import plane_sight
@@ -411,6 +412,19 @@ class Robot:
         self._primitive("joints", 6.0, joints=aside.tolist())
         self._primitive("wait", 0.3)  # a few frames, so that the camera's picture is of the arm at rest
         view = self._on_sim(self.world.top_view)
+        # Swung aside the arm normally stands clear of the part of the table that is looked at. Where it does reach
+        # into it (holding something long, say), a second look with the arm on the other side, for those pixels.
+        xyz = plane_sight.points(view)
+        (x0, x1), (y0, y1) = plane_sight.TABLE
+        hidden = (xyz[..., 2] > 0.20) & (xyz[..., 0] > x0) & (xyz[..., 0] < x1) & (xyz[..., 1] > y0) & (xyz[..., 1] < y1)
+        if int(hidden.sum()) > 100:
+            other = home.copy()
+            other[0] = home[0] - 1.5
+            self._primitive("joints", 8.0, joints=other.tolist())
+            self._primitive("wait", 0.3)
+            second = self._on_sim(self.world.top_view)
+            view["rgb"] = np.where(hidden[..., None], second["rgb"], view["rgb"])
+            view["depth"] = np.where(hidden, second["depth"], view["depth"])
         if dump:
             np.savez_compressed(dump, **view)
         report = plane_sight.measure(view)
