@@ -39,9 +39,10 @@ Other numbers that matter:
   reaches the goal in 28 of 69 steps, mostly the drill's steps. With the fixed script behind it 7 of 10
   airplanes, 9 of 10 with a guard that pauses it when it shoves things about. With the agent: 2 of 3.
   A second night of the same training (to 2.6 million samples) made it worse: 5 of 31 steps on four layouts
-  against 13 of 30 before. The first night's checkpoint stays the one in use. Two more agent runs over it with
-  the guard on broke off unfinished after 35 minutes each, when the conversation outgrew Qwen's context; the
-  guard had kept the screw rack in place (2.4 cm against 34 the day before).
+  against 13 of 30 before. The first night's checkpoint stays the one in use. Three more agent runs over it with
+  the guard on all broke off after about half an hour, when the conversation outgrew Qwen's context: one with
+  the airplane assembled and only the drill to put back, two unfinished. The guard had kept the screw rack in
+  place (2.4 cm against 34 the day before).
 - **Qwen's eyes.** Shown pictures of a part the policy had let go in the wrong place, it said "not done" 2 times
   in 21. Its answer follows the wording of the question more than the picture.
 - **The measurement** is right on all 634 recorded moments, after two corrections made on those same moments. The
@@ -79,8 +80,9 @@ Other numbers that matter:
   against 1 in 4). Cause not found.
 - GR00T seldom places a part (body 1 of 10, wing 0 of 9), and more training on the same demonstrations did not
   help. It has never been given demonstrations of its own failures, which is what lifted the small policy.
-- Long runs break the harness: after about 70 tool calls with their pictures the conversation no longer fits
-  Qwen's 65536 tokens and the run ends on an error. A weak policy makes long runs.
+- Long runs break the harness: after 60 to 75 tool calls the conversation no longer fits Qwen's 65536 tokens and
+  the run ends on an error. A weak policy makes long runs. The proxy now shortens older answers; that is tested
+  on a made-up conversation only.
 
 ## Things to know
 

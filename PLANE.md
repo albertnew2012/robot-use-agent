@@ -558,16 +558,19 @@ draw. The one lost this time (5105): while trying to tighten the wing screw GR00
 its seat, by a little less than the guard's 5 cm, and the screw came out; a script that does one step at a
 time does not go back to redo an earlier one. GR00T's first tries in this run: 27 of 79.
 
-**The agent over GR00T with the guard on** (the last morning, same checkpoint, layouts 5100 and 5101 again):
+**The agent over GR00T with the guard on** (the last morning, same checkpoint, layouts 5100 to 5102 again):
 the guard did its part and the harness gave out. On 5101, the layout lost to the dragged rack, the guard paused
 GR00T with the rack 2.4 cm from its place (34 cm the day before), and the agent had six of the eight steps
 done, four of them by programs, when the run broke off. On 5100 it had four done, after GR00T's try at the
 wing screw had knocked the drill out of its stand, the screw out of its hole and the wing off its seat, and
-it was starting to repair that. Both runs ended the same way, after about 35 minutes and 72 and 76 tool
-calls, with the model server's error "no user query found in messages": the conversation, two pictures to a
-call, had outgrown Qwen's 65536 tokens and its beginning had been cut away. A weak policy makes long runs, and
-this harness has no way yet to shorten its own history. Neither airplane was finished, and neither was called
-finished.
+it was starting to repair that. On 5102 the airplane was assembled, both screws tight, with only the drill
+still to go back, three steps by GR00T and four by programs. All three runs ended the same way, after 27 to
+36 minutes and 62 to 76 tool calls, with the model server's error "no user query found in messages": the
+conversation had outgrown Qwen's 65536 tokens and its beginning had been cut away. The proxy already left out
+the older pictures; what filled the rest was text, since every answer of `watch` carries the whole description
+of the scene. A weak policy makes long runs. The proxy now also cuts older answers down to their first lines
+(`agent_proxy.py`), which halves a conversation of 40 calls; that came too late for these three. None of the
+three was called finished.
 
 **More of the same training made it worse.** A second night of 20000 steps on the same data, begun from the
 checkpoint above with the learning rate started over, brought the training loss down a little further (about
