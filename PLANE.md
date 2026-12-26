@@ -326,12 +326,17 @@ agent's last batch (5140 to 5159), `small_v5`.
 | the script | the same | 19 of 20 | 19, 0 | 129 of 157 |
 | the script | with `clear` and `right_body` hardened | 18 of 20 | 17, 0 | 130 of 155 |
 | the script | the same, a first wing program, and the force guard (below) | 20 of 20 | 18, 0 | 118 of 160 |
+| the script | all four hardened programs as they stand, and the force guard | 19 of 20 | 19, 0 | 132 of 157 |
 
 - **The script does as well as the agent.** Eighteen to twenty of twenty, with the differences inside what the
-  policy's luck gives from one run to the next: the agent lost layouts 5148 and 5157, the three script rounds
-  lost 5153, then 5146 and 5148, then none. So this is the result of the first table over again: when each
-  step can be checked reliably, by the simulator or by a measurement, "try the policy, check, else call the
-  program" needs no language model.
+  policy's luck gives from one run to the next: the agent lost layouts 5148 and 5157, the four script rounds
+  lost 5153, then 5146 and 5148, then none, then 5145. So this is the result of the first table over again:
+  when each step can be checked reliably, by the simulator or by a measurement, "try the policy, check, else
+  call the program" needs no language model.
+- **The hardened programs did not show in the count either**: 19 before them, 19 with all of them. Their cases
+  are rare (a screw in the tray, a body on its side), and the one that is not rare, the top wing, is only half
+  mended: the layout lost in the last round had the wing lying askew on top of the body, which the wing
+  program still does not take.
 - **Why the script is not worse off for being simple.** It gives a failed step to the program at once. The agent
   gives the policy a second try first, as its guide tells it, which leaves more steps to the policy (6.8 of 8
   against 5.9 to 6.5) and gives the policy twice the chance to push things about while failing.
@@ -343,7 +348,8 @@ agent's last batch (5140 to 5159), `small_v5`.
 - The script takes about 275 seconds of simulated time for an airplane, the agent about 300; on the clock the
   agent's 560 seconds are mostly Qwen.
 
-Runs: `runs/script-sight.jsonl`, `runs/script-sight-new.jsonl`, `runs/script-sight-feel.jsonl`.
+Runs: `runs/script-sight.jsonl`, `runs/script-sight-new.jsonl`, `runs/script-sight-feel.jsonl`,
+`runs/script-sight-final.jsonl`.
 
 ### A guard from what the hand feels: half an answer
 
@@ -357,7 +363,7 @@ the server (`--force-guard 2`).
 - **Travel under force does, for the rack.** The rule pauses the policy when the hand goes 3 cm sideways, low
   over the table, with more than 2 N on it all the way. In 290 ordinary tries of the policy the most was
   1.2 cm and the rule never fired; the rack pushed on purpose gave 6 cm.
-- **It does not feel the airplane being shoved.** In two script rounds with the guard on (230 tries) the policy
+- **It does not feel the airplane being shoved.** In the two script rounds with the guard on the policy
   pushed the wheel base 5 and 6 cm, twice, both times with the body it was holding. The hand felt 1 N at
   most and not steadily: a wheel base of 250 g slides too easily, and what a held part passes on to the
   fingers is mostly friction, which this sensor does not count. The guard never fired.

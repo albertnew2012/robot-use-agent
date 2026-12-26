@@ -29,7 +29,7 @@ Twenty layouts none of it had seen, the small policy `small_v5`, unless a row sa
 | the agent with pictures only (six layouts) | 6 of 6 | 0 | 1231 s |
 | the agent with the depth camera's measurement | 17 of 20 | 0 | 983 s |
 | **the agent with the measurement and the drill's own report, on 20 layouts nothing was tried on** | **18 of 20** | 0 | 560 s |
-| a fixed script with the same measurement and report, on those same 20 layouts (three rounds) | 19, 18 and 20 of 20 | 0 | |
+| a fixed script with the same measurement and report, on those same 20 layouts (four rounds) | 19, 18, 20 and 19 of 20 | 0 | |
 
 Other numbers that matter:
 
@@ -68,8 +68,9 @@ Other numbers that matter:
   notice a held part shoving the light airplane.
 - The repairs. A top wing dropped in front of the nose with its knob out of reach, a body on its side, a screw
   lying with its head on another part: each lost layouts on Dec 25. Programs for all three were written that
-  night and pass on staged scenes (the wing 5 times in 8, the body 6 in 8, the screw 8 in 8). They ran in the
-  script's later rounds; no agent run has used them yet.
+  night and pass on staged scenes (the wing 5 times in 8, the body 6 in 8, the screw 8 in 8). In the script's
+  rounds they did not change the count (19 of 20 before, 19 of 20 with all of them); a wing lying askew on top
+  of the body is still not taken. No agent run has used them yet.
 - The policy's first step fails more often after the arm has swung aside for a measurement (about 4 in 10
   against 1 in 4). Cause not found.
 - GR00T seldom places a part (body 1 of 10, wing 0 of 9).
