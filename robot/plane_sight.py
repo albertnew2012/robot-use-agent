@@ -192,8 +192,10 @@ def measure(view, smooth=0):
             off = [(np.percentile(v, 1) + np.percentile(v, 99)) / 2 for v in (along, across)]
             centred = abs(off[0]) < 0.013 and abs(off[1]) < 0.008  # what the rim shows of itself varies by a few mm
             body["off_tray"] = off
-        seated = bool(over_base and centred and abs(body["top"] - float(base["deck"](body["middle"])) - P.BODY_TOP) < 0.006 and
-                      between(body["normal"], base["normal"]) < 4.0)
+        down = bool(over_base and abs(body["top"] - float(base["deck"](body["middle"])) - P.BODY_TOP) < 0.006 and
+                    between(body["normal"], base["normal"]) < 4.0)
+        body["down"], body["centred"] = down, centred
+        seated = down and centred
         if seated:
             where = "in the tray of the wheel base"
         elif abs(body["top"] - P.BODY_TOP) < 0.004 and body["tilt"] < 4.0:
@@ -272,7 +274,16 @@ def measure(view, smooth=0):
     # ---- screws in the holes: a pale head, 18 mm square, standing right over a hole of the body ----
     in_hole, screws = {}, []
     if body is not None:
-        for name, (hx, hy) in P.HOLES.items():
+        for name, (hx, hy) in P.HOLES.items():  # the tail hole first
+            # A tightened screw in the tail hole goes through the body into the wheel base: the body is then in its tray
+            # whatever the rim seems to say. (Seen: a top wing lying across the rim hid half of it, the body was called
+            # "75 mm off the tray's middle", and the agent set about dragging a body that was screwed down.)
+            if name == "wing" and body["down"] and not body["seated"] and in_hole.get("tail", {}).get("tight"):
+                body["seated"] = True
+                seen["body"]["where"] = "in the tray of the wheel base"
+                if wing is not None and not wing["seated"] and seen["top_wing"]["where"].endswith("but the body is not in its tray"):
+                    wing["seated"] = True
+                    seen["top_wing"]["where"] = "on the body between the ridges, hole toward the nose"
             through_wing = name == "wing" and wing is not None and wing["seated"]
             over = over_wing if through_wing else body["over"]  # height above the part the screw goes through
             far = np.hypot(body["bx"] - hx, body["by"] - hy)
