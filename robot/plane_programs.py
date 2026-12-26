@@ -412,9 +412,69 @@ def put_back(m, thing):
     let_go(m)
 
 
+def top_at(m, point, but=(), margin=0.012):
+    """How high the parts stand at a point of the table (metres), from where they are: the top of whatever box
+    of whatever part is over that point, or within a margin of it (a finger's width, for where a finger has to
+    come down). Parts are taken as standing upright; one that lies is counted by a disc around its middle.
+    but: parts that do not count."""
+    top = 0.0
+    for name, (shapes, _) in P.PARTS.items():
+        if name in but:
+            continue
+        pose = m.pose(name)
+        if not upright(pose):
+            if np.linalg.norm(np.asarray(point[:2]) - frame(pose, [0.0, 0.0, 0.04])[:2]) < 0.05:
+                top = max(top, pose[0][2] + 0.02)
+            continue
+        rel = rotate(quat_inv(pose[1]), np.array([point[0], point[1], pose[0][2]]) - pose[0])
+        for kind, size, centre, _, _ in shapes:
+            half = (size[0] / 2, size[1] / 2) if kind == "box" else (size[0], size[0])
+            if abs(rel[0] - centre[0]) < half[0] + margin and abs(rel[1] - centre[1]) < half[1] + margin:
+                top = max(top, pose[0][2] + centre[2] + (size[2] if kind == "box" else size[1]) / 2)
+    return top
+
+
+def sweep(m, thing):
+    """Push a screw that lies where the gripper cannot get around it (its head on the wheel base, against the
+    body) off to the open table with the closed fingers. Looks for a direction in which the fingers can come
+    down behind it and there is room ahead. Returns None, or why not."""
+    pose = m.pose(thing)
+    mid = frame(pose, [0.0, 0.0, 0.04])
+    away = mid[:2] - m.pose("wheel_base")[0][:2]
+    best = None
+    for k in range(12):
+        angle = k * math.pi / 6
+        d = np.array([math.cos(angle), math.sin(angle)])
+        start, end = mid[:2] - 0.05 * d, mid[:2] + 0.11 * d
+        # the fingertips at the screw's own height, just clear of what it lies on
+        height = max(mid[2] - 0.004, top_at(m, mid, but=(thing,), margin=0.0) + 0.004, 0.010)
+        if top_at(m, start, but=(thing,)) > height - 0.002:
+            continue  # something stands where the fingers would have to come down
+        if not (0.30 < end[0] < 0.70 and abs(end[1]) < 0.36) or top_at(m, end, but=(thing,)) > 0.004:
+            continue  # it would be pushed off the reach of the arm, or against another part
+        score = float(d @ away)  # as far from the airplane as can be
+        if best is None or score > best[0]:
+            best = (score, d, start, end, height)
+    if best is None:
+        return "no room to push the %s away" % thing.replace("_", " ")
+    _, d, start, end, height = best
+    yaw = easiest((math.atan2(d[1], d[0]) + math.pi / 2, math.atan2(d[1], d[0]) - math.pi / 2), start)  # the two fingers side by side, as a bar
+    m.gripper(True, 0.6)
+    here, _ = m.hand()
+    if here[2] < TRAVEL - 0.03:
+        m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+    m.move([start[0], start[1], TRAVEL], yaw, passing=True)
+    m.move([start[0], start[1], height], yaw, seconds=6, within=0.004, speed=0.5)
+    m.move([end[0], end[1], height], yaw, seconds=8, within=0.01, speed=0.3)
+    m.move([end[0], end[1], TRAVEL], yaw, seconds=5, passing=True)
+    m.gripper(False, 0.3)
+    return None
+
+
 def clear(m, thing):
     """A screw or the drill that lies on its side: taken across its middle and laid on a free spot of the table.
-    It stays lying; this only gets it out of the way."""
+    It stays lying; this only gets it out of the way. A screw that the fingers cannot get around (it lies with
+    its head on the wheel base or against the body) is pushed off to the open table instead."""
     if thing not in P.SCREWS + ("drill",):
         return "only for a screw or the drill"
     for attempt in range(2):  # it can slip out of the fingers on the way up, and then lies somewhere else
@@ -432,12 +492,31 @@ def clear(m, thing):
         m.move([at[0], at[1], TRAVEL], yaw, passing=True)
         m.move([at[0], at[1], at[2] + 0.04], yaw, within=0.006)
         m.move(at, yaw, seconds=5, within=0.002, speed=0.35)
+        if m.hand()[0][2] > at[2] + 0.012:
+            # The fingers came down on something beside it and stopped short. Closing and pulling from here is
+            # what shoved the wheel base 5 cm and tipped the body over (layout 5110). Up again, and push instead.
+            m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
+            break
         m.gripper(True)
+        if m.width() > (0.030 if thing != "drill" else 0.042):
+            # Wider than a screw's head: the fingers have closed on something else as well (seen: the tip of the
+            # wheel base's lower wing, and the airplane dragged 13 cm). Let go at once, and push instead.
+            m.gripper(False, 0.4)
+            m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
+            break
         m.move([at[0], at[1], TRAVEL], yaw, seconds=6, within=0.01)
         if m.held() == thing:
             put_down(m)
             return None
     m.gripper(False, 0.3)
+    if thing in P.SCREWS:
+        before = frame(m.pose(thing), [0.0, 0.0, 0.04])
+        problem = sweep(m, thing)
+        after = frame(m.pose(thing), [0.0, 0.0, 0.04])
+        if problem is None and (np.linalg.norm(after[:2] - before[:2]) > 0.04 or after[2] < 0.012) and top_at(m, after, but=(thing,)) < 0.004:
+            return None  # it lies on the open table now
+        return "could not get the %s out of the way%s: it lies at x %.2f, y %.2f" % (
+            thing.replace("_", " "), " (%s)" % problem if problem else "", after[0], after[1])
     return "could not take the %s: it slipped out of the gripper twice and now lies at x %.2f, y %.2f" % (
         thing.replace("_", " "), m.pose(thing)[0][0], m.pose(thing)[0][1])
 

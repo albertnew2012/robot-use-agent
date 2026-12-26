@@ -11,6 +11,11 @@ Modes
   skills    every step is tried once by the policy; a step it fails is then done by the scripted program, so that
             the next step can be tried too. Tells which steps the policy can do. Needs the server's --free-programs.
   programs  the scripted programs instead of the policy: a check of the simulator, not a result.
+  measured  a fixed script with the senses of the agent in agent_plane_sight and nothing from the simulator: the
+            server pauses the policy (the gripper let go, the drill felt a screw go down), the depth camera's
+            measurement says whether a step holds, a step that does not hold is given to its program once, and
+            at the end the wing is pulled. Server: --no-oracle --drill-signal --free-programs. What the agent
+            adds to this is everything the script does not do: stopping early, repairs, a second try.
 
 Results: one line per layout in runs/plane-MODE.jsonl, and a table at the end.
 """
@@ -80,6 +85,42 @@ def one(robot, mode, seed, seconds, retries, tag, tidy=False):
                     print("  layout %d, %s: the program did not get there either: %s" % (seed, key, answer.get("note") or answer.get("error")), flush=True)
                     break
             reached.append(key)
+    elif mode == "measured":
+        def run(prompt):
+            robot.call("wam_act", prompt=prompt, max_seconds=seconds)
+            while True:
+                report = robot.call("watch", seconds=2)
+                if report["motion"]["state"] != "running":
+                    break
+            robot.call("stop_wam")
+            return report["motion"].get("reason")
+
+        seen, i = {}, 0
+        while i < len(STAGES):
+            key, prompt = STAGES[i]
+            ended = run(prompt)
+            keys = [key]
+            if key.endswith("_tight") and ended == "screw driven":  # straight on: the drill goes back from where it is
+                run(STAGES[i + 1][1])
+                keys.append(STAGES[i + 1][0])
+            seen = robot.call("sight")["steps"]
+            by_policy += [bool(seen.get(k)) for k in keys]
+            for k in keys:
+                if not seen.get(k):
+                    robot.call("plane_program", name=k)
+                    seen = robot.call("sight")["steps"]
+            if not all(seen.get(k) for k in keys):
+                break  # the program did not get there either, as far as the camera can tell
+            reached += keys
+            i += len(keys)
+        declared = False
+        if len(reached) == len(STAGES):
+            felt = robot.call("plane_program", name="tug_wing").get("note") or {}
+            grams = int("".join(c for c in str(felt.get("felt", "")) if c.isdigit()) or 0) if isinstance(felt, dict) else 0
+            declared = grams >= 560
+        score = robot.score()
+        return dict(seed=seed, mode=mode, success=bool(score["success_now"]), declared=declared, reached=reached, steps_done=len(reached),
+                    by_policy=by_policy, sim_seconds=score["sim_seconds"], policy_starts=score.get("policy_starts"), log=score["log"])
     elif mode == "whole":
         start = robot.score()["sim_seconds"]
         while robot.score()["sim_seconds"] - start < 8 * seconds and not robot.score()["success_now"]:
@@ -106,7 +147,7 @@ def one(robot, mode, seed, seconds, retries, tag, tidy=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["whole", "steps", "skills", "programs"], default="steps")
+    ap.add_argument("--mode", choices=["whole", "steps", "skills", "programs", "measured"], default="steps")
     ap.add_argument("--seeds", default="5000:5010", help="first:last, the last not included")
     ap.add_argument("--seconds", type=float, default=60, help="most seconds of policy for one step")
     ap.add_argument("--retries", type=int, default=0)
@@ -128,8 +169,10 @@ def main():
         print("layout %d: %s, %d of 8 steps, %.0f s" % (seed, "ASSEMBLED" if row["success"] else "not assembled", row["steps_done"], row["sim_seconds"]), flush=True)
     n = len(rows)
     print("\n%s: %d of %d layouts assembled; steps reached on average %.1f of 8" % (tag, sum(r["success"] for r in rows), n, sum(r["steps_done"] for r in rows) / max(n, 1)))
+    if args.mode == "measured":
+        print("  said done: %d, of which wrongly: %d" % (sum(r["declared"] for r in rows), sum(r["declared"] and not r["success"] for r in rows)))
     for i, (key, _) in enumerate(STAGES):
-        if args.mode == "skills":
+        if args.mode in ("skills", "measured"):
             tried = [r["by_policy"][i] for r in rows if len(r["by_policy"]) > i]
             print("  step %d %-10s done by the policy in %d of %d tries" % (i + 1, key, sum(tried), len(tried)))
         else:
