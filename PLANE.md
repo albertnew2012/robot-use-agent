@@ -162,9 +162,9 @@ layouts (5100 to 5105), `small_v5`, 25 minutes each; the batch was cut short to 
 | Median time on the clock | 577 s | 1231 s |
 
 - **It got all six, and that is weaker evidence than it looks.** On these six layouts the policy never let a
-  part go in a wrong place, which is the case Qwen missed 19 times in 21 in the picture test. Every failure
-  that did happen showed in something other than a picture: a stall alert, a hand that never left the drill's
-  stand, a gripper that stayed open.
+  part go in a wrong place, which is the case Qwen missed 19 times in 21 in the picture test. The three
+  failures it caught were failures of motion, plain from the arm's course: twice the arm stalled (an alert),
+  once it took the drill and put it straight back without going to the screw.
 - **What it cannot see costs time.** All three steps it repeated without need were tightenings: it could not
   tell that the screw was down, so it had the policy tighten again. With `look_at` after every step it took
   twice as long as the agent that is told.
