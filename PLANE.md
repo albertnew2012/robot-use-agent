@@ -5,6 +5,10 @@ learned policy assemble a toy airplane, stops it when it goes wrong, repairs the
 back. This is a much smaller version of that demo, built to see the same loop work end to end on one desktop with
 two 24 GB cards: Isaac Sim, a learned policy, programs, and Qwen 3.8 as the agent.
 
+One page of what was built and what came out: [SUMMARY.md](SUMMARY.md). This file has the detail, in this order:
+the results with the simulator telling the agent the scene; the same without it (pictures, a depth camera's
+measurement, a fixed script for comparison); the pipeline, the task, the programs, the two policies; how to run it.
+
 ## Results
 
 Twenty layouts that neither the policy nor the agent had met before (seeds 5100 to 5119), the same twenty in every
