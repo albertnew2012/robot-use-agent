@@ -310,6 +310,61 @@ on layouts that neither I nor any of the code had seen.
   letting parts fall, and a program's report of a body on its side) and started again on other layouts, so that
   the last column is one setup from beginning to end.
 
+### A fixed script with the same senses
+
+What does the language model add once every step can be checked by measurement? The same question as in the
+results table, asked again without the simulator. `eval/plane_eval.py --mode measured` is the plainest
+supervisor that the same senses allow: the policy gets one try at a step and is paused by the gripper letting
+go or by the drill's report; the measurement says whether the step holds; if not, the step's program is
+called once and the step is measured again; at the end the wing is pulled. It never reads the simulator and
+does nothing else: no stopping early, no repair of its own, no second try. The same twenty layouts as the
+agent's last batch (5140 to 5159), `small_v5`.
+
+| Supervisor | Programs | Assembled | Said "done", and wrongly | Steps the policy did at its first try |
+|---|---|---|---|---|
+| **the agent** (last column of the table above) | as on Dec 25 | 18 of 20 | 18, 0 | |
+| the script | the same | 19 of 20 | 19, 0 | 129 of 157 |
+| the script | with `clear` and `right_body` hardened | 18 of 20 | 17, 0 | 130 of 155 |
+| the script | the same, a first wing program, and the force guard (below) | 20 of 20 | 18, 0 | 118 of 160 |
+
+- **The script does as well as the agent.** Eighteen to twenty of twenty, with the differences inside what the
+  policy's luck gives from one run to the next: the agent lost layouts 5148 and 5157, the three script rounds
+  lost 5153, then 5146 and 5148, then none. So this is the result of the first table over again: when each
+  step can be checked reliably, by the simulator or by a measurement, "try the policy, check, else call the
+  program" needs no language model.
+- **Why the script is not worse off for being simple.** It gives a failed step to the program at once. The agent
+  gives the policy a second try first, as its guide tells it, which leaves more steps to the policy (6.8 of 8
+  against 5.9 to 6.5) and gives the policy twice the chance to push things about while failing.
+- **What the agent does that the script cannot** showed in these runs but not in the count: it stopped the
+  policy 33 times before a try had run its course, it took a wing off and cleared screws on its own judgement,
+  and when a layout was beyond repair it said which step had failed and why, where the script stops without a
+  word. Whether that is worth ten seconds of thinking per look is a fair question; on this task, with these
+  programs, the numbers say no.
+- The script takes about 275 seconds of simulated time for an airplane, the agent about 300; on the clock the
+  agent's 560 seconds are mostly Qwen.
+
+Runs: `runs/script-sight.jsonl`, `runs/script-sight-new.jsonl`, `runs/script-sight-feel.jsonl`.
+
+### A guard from what the hand feels: half an answer
+
+The policy shoving things across the table lost three of the last four layouts, and the guard against it reads
+the simulator. An arm with torque sensors in its joints feels what it pushes against, so the simulator's
+version of that was tried: a contact sensor on the hand and its two fingers (`PLANE_FEEL=1`), and a rule in
+the server (`--force-guard 2`).
+
+- **Force alone does not tell shoving from work.** Setting the drill into its stand presses sideways with up to
+  7 N; shoving the 1.5 kg screw rack with 3 to 5 N.
+- **Travel under force does, for the rack.** The rule pauses the policy when the hand goes 3 cm sideways, low
+  over the table, with more than 2 N on it all the way. In 290 ordinary tries of the policy the most was
+  1.2 cm and the rule never fired; the rack pushed on purpose gave 6 cm.
+- **It does not feel the airplane being shoved.** In two script rounds with the guard on (230 tries) the policy
+  pushed the wheel base 5 and 6 cm, twice, both times with the body it was holding. The hand felt 1 N at
+  most and not steadily: a wheel base of 250 g slides too easily, and what a held part passes on to the
+  fingers is mostly friction, which this sensor does not count. The guard never fired.
+
+So it covers the bare hand against something heavy and not a held part against something light, which is the
+commoner case. It is in the code, off unless asked for, and makes no claim beyond that.
+
 ## What is the same and what is not
 
 | | NVIDIA's demo | Here |
