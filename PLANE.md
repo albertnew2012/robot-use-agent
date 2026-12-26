@@ -505,7 +505,7 @@ cameras and kind of action), with that repo's own code and `train/finetune_groot
 | Memory | NVIDIA's defaults need about 32 GB. With the backbone loaded in bfloat16 and Adafactor in place of AdamW: 19 GB at batch 8, 22 GB at batch 24 |
 | Speed on one RTX 3090 | 1.3 steps a second at batch 24: 31 samples a second, 2.7 million a day |
 | NVIDIA's LIBERO fine-tune | 8 GPUs, 20000 steps of 640 samples: 12.8 million samples |
-| Here, all runs together | about 2.1 million samples (16 percent of that) |
+| Here, all runs together | about 2.6 million samples (20 percent of that); the best checkpoint is from 2.1 million |
 
 What it did at each stage. The last two rows are first tries at a step from a scene that is in order, on the
 final layouts (the script row's setting); the first two are steps completed on a few development layouts:
@@ -516,6 +516,7 @@ final layouts (the script row's setting); the first two are steps completed on a
 | 30000 steps on data with only the pauses taken out, no takeover episodes | 0.9 million | 1 of 24 |
 | + 20000 steps on the data the small policy learns from (eight steps, takeover rounds 1 to 5) | 1.4 million | 5 of 37 |
 | + 30000 more of the same (11 hours in all for the 50000) | 2.1 million | 28 of 69 |
+| + 20000 more of the same, a second night (4.5 hours) | 2.6 million | 5 of 31 |
 
 The last row by step, on layouts 5100 to 5109: body 1 of 10, screw in the tail hole 2 of 9, tighten it 5 of 9,
 drill back 8 of 9, top wing 0 of 9, screw in the wing hole 1 of 9, tighten it 4 of 7, drill back 7 of 7. It
@@ -555,9 +556,19 @@ draw. The one lost this time (5105): while trying to tighten the wing screw GR00
 its seat, by a little less than the guard's 5 cm, and the screw came out; a script that does one step at a
 time does not go back to redo an earlier one. GR00T's first tries in this run: 27 of 79.
 
-The curve is still rising, and at 16 percent of NVIDIA's own fine-tuning budget for LIBERO. `train/plane_to_lerobot.py`
+**More of the same training made it worse.** A second night of 20000 steps on the same data, begun from the
+checkpoint above with the learning rate started over, brought the training loss down a little further (about
+0.042 to 0.038) and the robot's first tries from 13 of 30 to 5 of 31 on the same four layouts (5100 to 5103; the
+test was stopped there). Only "put the drill back" survived. Four layouts are few and the policy's luck swings,
+but nothing in it says "better", so the checkpoint of the first night stays the one in use
+(`checkpoints/plane_v3/checkpoint-50000`). What the small policy needed at this point was not more passes over
+its demonstrations but demonstrations of its own failures (the takeover rounds); for GR00T those were never
+recorded with GR00T itself at the controls.
+
+The first night's curve rose steeply, at 16 percent of NVIDIA's own fine-tuning budget for LIBERO; the second
+shows that the budget is not the whole story. `train/plane_to_lerobot.py`
 writes the recordings as a GR00T dataset with the same filters as the small policy's trainer;
-`checkpoints/plane_v3/checkpoint-50000` is the model of the last row.
+`checkpoints/plane_v3/checkpoint-50000` is the model of the 2.1 million row.
 
 ### The small policy
 
