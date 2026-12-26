@@ -14,6 +14,7 @@ import base64
 import collections
 import io
 import json
+import os
 import pathlib
 import queue
 import threading
@@ -34,6 +35,7 @@ class Robot:
         self.free_programs = False  # True: assembly steps may be done by program without the policy trying first
         self.drill_signal = False  # with oracle off: the drill itself reports a screw it has driven down
         self.guard = False  # with oracle on: pause a policy that shoves the rack, the stand or a part across the table
+        self.force_guard = 0.0  # newtons of sideways push on the hand, held for half a second, at which the policy is paused (0: off)
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
@@ -190,6 +192,16 @@ class Robot:
                     self._event("PUSHED: the policy has moved the %s %d cm without holding it: the policy has been paused"
                                 % (name.replace("_", " "), round(100 * float(np.linalg.norm(here - rest[name])))))
                     return self._finish("pushed")
+        if self.force_guard and getattr(self.world, "feel", False):
+            # The same guard from what the arm itself feels, for runs without the simulator: the hand pressing
+            # sideways against something for half a second. Lifting, squeezing and pressing down do not count.
+            push = self.world.push()
+            job["peak"] = max(job.get("peak", 0.0), push)
+            job["pushing"] = job.get("pushing", 0) + 1 if push > self.force_guard else 0
+            if job["pushing"] == 10:
+                self._event("PUSHING: the hand has pressed sideways against something for half a second (%d N): the policy has been paused"
+                            % round(push))
+                return self._finish("pushing")
         if not self.oracle and hasattr(self.world, "progress"):
             # Without the simulator's description nobody tells the agent that a goal holds. What the robot's own
             # body knows is that the fingers held something and have opened: the policy is paused there, for the
@@ -754,8 +766,12 @@ def main():
     ap.add_argument("--no-agent-cameras", action="store_true", help="plane only: only the two cameras of the policy")
     ap.add_argument("--free-programs", action="store_true", help="for tests: programs may run before the policy has tried")
     ap.add_argument("--drill-signal", action="store_true", help="plane with --no-oracle: the drill reports a screw it has driven down")
+    ap.add_argument("--force-guard", type=float, default=0.0, help="plane: pause a policy whose hand presses sideways against something "
+                    "with more than this many newtons for half a second, as felt by a contact sensor on the hand (0: off)")
     ap.add_argument("--guard", action="store_true", help="plane: pause a policy that pushes the rack, the stand, the wheel base or a loose part across the table")
     args = ap.parse_args()
+    if args.force_guard:
+        os.environ["PLANE_FEEL"] = "1"  # the plane world then has a contact sensor on the hand
     if args.case:
         cases = json.loads(pathlib.Path(args.cases or pathlib.Path(__file__).parent / "cases.json").read_text())
         if args.case not in cases:
@@ -793,6 +809,7 @@ def main():
     robot.free_programs = args.free_programs
     robot.drill_signal = args.drill_signal
     robot.guard = args.guard
+    robot.force_guard = args.force_guard
     if main_thread:
         def announce():
             robot.ready.wait()

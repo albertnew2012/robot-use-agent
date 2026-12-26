@@ -115,7 +115,16 @@ class PlaneWorld:
         self._build()
         cfg = FRANKA_PANDA_HIGH_PD_CFG.replace(prim_path="/World/Robot")
         cfg.init_state.joint_pos = dict({"panda_joint%d" % (i + 1): v for i, v in enumerate(HOME)}, **{"panda_finger_joint.*": 0.04})
+        # PLANE_FEEL=1: the hand feels what it touches (a contact sensor on the hand and its two fingers), as an
+        # arm with torque sensors in its joints would. Off unless asked for: nothing else in the scene changes.
+        self.feel = os.environ.get("PLANE_FEEL") == "1"
+        if self.feel:
+            cfg.spawn = cfg.spawn.replace(activate_contact_sensors=True)
         self.robot = Articulation(cfg)
+        if self.feel:
+            from isaaclab.sensors import ContactSensor, ContactSensorCfg
+
+            self.touch = ContactSensor(ContactSensorCfg(prim_path="/World/Robot/panda_(hand|leftfinger|rightfinger)", history_length=self.substeps))
         self.parts = {n: RigidObject(RigidObjectCfg(prim_path="/World/Parts/" + n, spawn=None)) for n in P.PARTS}
         lens = sim_utils.PinholeCameraCfg(focal_length=24.0, focus_distance=400.0, horizontal_aperture=20.955, clipping_range=(0.05, 4.0))
         old = os.environ.get("PLANE_CAMERAS") == "old"  # the first recordings (data/plane) had a narrower front view
@@ -318,6 +327,8 @@ class PlaneWorld:
         for _ in range(self.substeps):
             self.sim.step(render=False)
         self.robot.update(self.dt * self.substeps)
+        if self.feel:
+            self.touch.update(self.dt * self.substeps)
         for p in self.parts.values():
             p.update(self.dt * self.substeps)
         self._rules()
@@ -593,12 +604,25 @@ class PlaneWorld:
         d = np.linalg.norm(self.position(best) + rotate(self.pose(best)[1], P.GRASP[best][0]) - tcp)
         return best if d < 0.05 else None
 
+    def push(self):
+        """How hard the hand presses sideways against something, in newtons: the contact force on the hand and its
+        two fingers taken together, its part level with the table, averaged over the last control step. The two
+        fingers squeezing a part cancel each other; what is left is what the hand leans on or shoves. 0 without
+        PLANE_FEEL."""
+        if not self.feel:
+            return 0.0
+        net = self.touch.data.net_forces_w_history[0].sum(1).mean(0)  # over the three bodies, then over the physics steps
+        return float(self.torch.linalg.norm(net[:2]))
+
     def trace(self):
         """The simulator's own numbers for one moment, for looking at a run afterwards: hand, fingers, every part."""
         pos, quat = self._tcp()
         r = lambda v: [round(float(x), 4) for x in v]  # noqa: E731
-        return dict(hand=r(pos), yaw=round(float(yaw_of(quat_mul(quat, quat_inv(DOWN)))), 3), width=round(float(self.observe()["gripper_width"]), 4),
-                    held=self.held(), parts={n: r(self.pose(n)[0]) + [round(float(yaw_of(self.pose(n)[1])), 3)] for n in self.parts})
+        out = dict(hand=r(pos), yaw=round(float(yaw_of(quat_mul(quat, quat_inv(DOWN)))), 3), width=round(float(self.observe()["gripper_width"]), 4),
+                   held=self.held(), parts={n: r(self.pose(n)[0]) + [round(float(yaw_of(self.pose(n)[1])), 3)] for n in self.parts})
+        if self.feel:
+            out["push"] = round(self.push(), 2)
+        return out
 
     def near_seat(self, name):
         """Whether a part rests so near its place that it slides in by itself once it is let go (the rules above):
