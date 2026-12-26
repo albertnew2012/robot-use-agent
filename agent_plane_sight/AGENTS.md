@@ -32,19 +32,25 @@ its white knob belongs toward the tail. Steps 4 and 8 have the same sentence: af
 A tightened screw sits 10 mm lower than one that was only put in. You will not see that in a picture, but the
 depth camera measures it: `check_assembly` says "tightened" or "not tightened: its head stands 10 mm high".
 
-How steps 3 and 7 end: this robot's drill does not report. Leave the policy running. Having tightened, it puts
-the drill back in its stand by itself and lets go (LET GO, about 30 seconds after the start). Measure then: if
-`steps.tail_tight` and `steps.tail_drill` both hold (or `wing_tight` and `wing_drill`), both steps are done. Do
-NOT start step 4 (or 8) when the drill already stands in its stand, or the policy takes it out and puts it back
-once more.
+How steps 3 and 7 end depends on the drill:
+- **The drill reports** (SCREW DRIVEN): the policy is paused with the drill still in the gripper, over the
+  screw. Do not measure now and do not move the arm (a measurement would carry the drill to the starting
+  posture, and the policy does not put it back from there). Go straight on with the next step,
+  `put the drill back in its stand`. When the gripper has let go (LET GO), measure once: `steps.tail_tight`
+  and `steps.tail_drill` (or `wing_tight` and `wing_drill`) must both hold.
+- **The drill does not report**: leave the policy running. Having tightened, it puts the drill back in its stand
+  by itself and lets go (LET GO, about 30 seconds after the start). Measure then: if both entries hold, both
+  steps are done. Do NOT start step 4 (or 8) when the drill already stands in its stand, or the policy takes it
+  out and puts it back once more.
 
 ## Loop, for every step
 1. **Observe**: `check_assembly` once at the start.
 2. **Act**: `wam_act` with the sentence of the step. The policy starts from wherever the hand is: do not move
    the hand first. (After a failure the `recover` skill says where to hand back from.)
 3. **Watch**: `watch` in spells of about 8 seconds. Look at the pictures in every answer.
-4. **Stop**: the policy is paused for you when the gripper lets go of something it held (LET GO). That does not
-   say that the step went right: the policy also lets go in wrong places. In every other case stopping is
+4. **Stop**: the policy is paused for you when the gripper lets go of something it held (LET GO) and, if this
+   robot's drill reports, when the drill has driven a screw down (SCREW DRIVEN). LET GO does not say that the
+   step went right: the policy also lets go in wrong places. In every other case stopping is
    yours: `stop_wam` at once when something goes wrong, which means an alert (DROPPED, MISSED, stalled), the
    wrong part in the gripper, a part knocked over, the arm far from where the step happens, or a step that is no
    nearer its goal after 40 seconds. A policy that is left running after it has gone wrong makes things worse:
