@@ -770,10 +770,11 @@ class PlaneWorld:
         now = self.progress() if len(keys) > 1 else {}
         return next((k for k in keys if not now.get(k)), keys[-1] if keys else None)
 
-    def disturb(self, name, to=None, lying=None, side=None):
+    def disturb(self, name, to=None, lying=None, side=None, quat=None):
         """For tests: knock a part a few centimetres aside, or put it at a place (x, y, z); lying: tipped over
         forward, its upright axis pointing this way in the table's plane (radians), as a fallen screw lies;
-        side: rolled a quarter turn about its own long axis, which points this way, as a body on its side."""
+        side: rolled a quarter turn about its own long axis, which points this way, as a body on its side;
+        quat: any turn (w, x, y, z)."""
         pos, quat = self.pose(name)
         if to is None:
             self.set_pose(name, pos + np.array([0.03, 0.03, 0.02]), quat)
@@ -783,7 +784,7 @@ class PlaneWorld:
                 quat = quat_mul(yaw_quat(float(lying)), np.array([quarter, 0.0, quarter, 0.0]))
             if side is not None:
                 quat = quat_mul(yaw_quat(float(side)), np.array([quarter, quarter, 0.0, 0.0]))
-            self.set_pose(name, np.array(to, dtype=float), quat)
+            self.set_pose(name, np.array(to, dtype=float), np.array(quat, dtype=float))
         return True
 
     def make_policy(self):

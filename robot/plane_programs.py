@@ -434,12 +434,13 @@ def top_at(m, point, but=(), margin=0.012):
     return top
 
 
-def sweep(m, thing):
+def sweep(m, thing, middle=(0.0, 0.0, 0.04)):
     """Push a screw that lies where the gripper cannot get around it (its head on the wheel base, against the
     body) off to the open table with the closed fingers. Looks for a direction in which the fingers can come
-    down behind it and there is room ahead. Returns None, or why not."""
+    down behind it and there is room ahead. Also for the top wing (middle: its own middle). Returns None, or
+    why not."""
     pose = m.pose(thing)
-    mid = frame(pose, [0.0, 0.0, 0.04])
+    mid = frame(pose, list(middle))
     away = mid[:2] - m.pose("wheel_base")[0][:2]
     best = None
     for k in range(12):
@@ -607,15 +608,92 @@ def stand_drill(m):
     return "it could not be turned into reach"
 
 
+def lay_wing_flat(m):
+    """The top wing leaning on something (the policy drops it in front of the airplane's nose, one edge up on the
+    wheel base): its knob is then tilted and cannot be taken. It is taken across its width instead, 60 mm, with
+    the hand tilted as the wing is, lifted, levelled and laid flat on a free spot. Returns None, or why not."""
+    from plane_world import DOWN
+
+    pose = m.pose("top_wing")
+    up = rotate(pose[1], [0, 0, 1.0])
+    if up[2] < 0.5:
+        return "the top wing stands on edge or lies upside down: no program here can take it"
+    if wing_flat(m) is None:
+        return None
+    # Across its width, to one side of the knob: a place along it where both fingers can come down beside its
+    # edges (nothing of another part there as high as the wing), the highest such place first.
+    across = rotate(pose[1], [1.0, 0, 0])
+    grips = []
+    for y in (0.075, -0.075, 0.10, -0.10, 0.05, -0.05):
+        # The fingertips a little below its underside, so that the pads lie against the whole of its two edges:
+        # holding it by the upper third of its 12 mm, the pads squeezed it out like a wedge. That needs room
+        # under it, which there is where it stands off the table.
+        g = frame(pose, [0.0, y, -0.004])
+        beside = max(top_at(m, g[:2] + s * 0.042 * across[:2], but=("top_wing",), margin=0.006) for s in (1, -1))
+        if beside < g[2] - 0.002:
+            grips.append(g)
+    if not grips:  # the fingers cannot get beside it anywhere: pushed off whatever it lies on instead
+        sweep(m, "top_wing", middle=(0.0, 0.0, 0.006))
+        m.wait(0.5)
+        return wing_flat(m)
+    grip = max(grips, key=lambda g: g[2])
+    tilted = quat_mul(pose[1], quat_mul(yaw_quat(-math.pi / 2), DOWN))  # the fingers along its width, the hand square to it
+    spot = free_spot(m, ((0.45, 0.62), (-0.28, 0.28)))
+    m.gripper(False, 0.3)
+    here, _ = m.hand()
+    if here[2] < TRAVEL - 0.03:
+        m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+    above = grip + 0.08 * up
+    m.move([above[0], above[1], TRAVEL], seconds=6, within=0.02, quat=tilted)
+    m.move(above, seconds=6, within=0.01, quat=tilted)
+    m.move(grip, seconds=6, within=0.003, speed=0.4, quat=tilted)
+    m.gripper(True)
+    if 0.045 < m.width() < 0.075:
+        m.move([grip[0], grip[1], grip[2] + 0.12], seconds=6, within=0.01, quat=tilted)
+        g = hand_yaw(m)
+        m.move([grip[0], grip[1], grip[2] + 0.12], g, seconds=5, within=0.02)  # level
+        m.move([spot[0], spot[1], 0.15], g, seconds=8, within=0.01)
+        m.move([spot[0], spot[1], 0.011], g, seconds=8, within=0.003, speed=0.3)
+        let_go(m)
+    else:  # not between the fingers: away again, and see where that left it
+        m.gripper(False, 0.3)
+        m.move([grip[0], grip[1], TRAVEL], seconds=6, within=0.02, quat=tilted)
+    m.wait(0.5)
+    return wing_flat(m)
+
+
+def wing_flat(m):
+    """None if the top wing lies flat on the open table, where its knob can be taken; else what is the matter."""
+    pose = m.pose("top_wing")
+    if lean(pose) < 8 and pose[0][2] < 0.012:
+        return None
+    return "the top wing still does not lie flat on the table"
+
+
 def take_off_wing(m):
     """The top wing from wherever it is to a free spot of the table, hole to the left as the robot sees it."""
-    spot = free_spot(m, ((0.50, 0.58), (-0.32, 0.32)))
-    hold = pick(m, "top_wing", wrap(math.pi / 2 - yaw_of(m.pose("top_wing")[1])), spot)
-    if m.held() != "top_wing":  # it lies against something that keeps the fingers off its knob
+    pose, body = m.pose("top_wing"), m.pose("body")
+    on_body = np.linalg.norm(rotate(quat_inv(body[1]), pose[0] - body[0])[:2] - np.array(P.WING_ON_BODY[:2])) < 0.06
+    if lean(pose) > 8 and not on_body:  # it leans on something beside the airplane: flat on the table first
+        if lay_wing_flat(m):
+            sweep(m, "top_wing", middle=(0.0, 0.0, 0.006))  # not taken by its edges: pushed off what it leans on
+            m.wait(0.5)
+            problem = wing_flat(m)
+            if problem:
+                return problem
+    for attempt in range(2):
+        spot = free_spot(m, ((0.50, 0.58), (-0.32, 0.32)))
+        hold = pick(m, "top_wing", wrap(math.pi / 2 - yaw_of(m.pose("top_wing")[1])), spot)
+        if m.held() == "top_wing":
+            carry_to(m, hold, [spot[0], spot[1], 0.0], math.pi / 2, above=0.03)
+            let_go(m)
+            return None
+        # It lies against something that keeps the fingers off its knob (seen: on the airplane's nose, in front of
+        # it on the wheel base). Then by its two long edges to a free spot, and from there by the knob.
         m.gripper(False, 0.3)
-        return "the knob of the top wing could not be taken where it lies"
-    carry_to(m, hold, [spot[0], spot[1], 0.0], math.pi / 2, above=0.03)
-    let_go(m)
+        if attempt or lay_wing_flat(m):
+            break
+    return "the knob of the top wing could not be taken where it lies"
 
 
 def right_body(m):
@@ -744,7 +822,7 @@ PROGRAMS = {
     "tail_drill": drill_back, "wing_drill": drill_back,
 }
 REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "put_back": put_back, "clear": clear,
-           "right_body": lambda m, thing="": right_body(m),
+           "right_body": lambda m, thing="": right_body(m), "lay_wing_flat": lambda m, thing="": lay_wing_flat(m),
            "stand_drill": lambda m, thing="": stand_drill(m),
            "take_off_wing": lambda m, thing="": take_off_wing(m), "tug_wing": lambda m, thing="": tug_wing(m)}
 
