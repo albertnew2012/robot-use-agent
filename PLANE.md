@@ -580,8 +580,13 @@ out the thinking of all but the newest turns, and the picture notes (`agent_prox
 replay only: the fourth run's conversation, as it stood when the run broke, was sent to Qwen again. With the
 old trimming and a system prompt as long as the real one it gives the same error; with the new trimming it is
 answered, at 37849 tokens. (The replay lacks the tool list, so the instruction files, repeated, stand in for
-it. Without the repeats the old trimming comes to 60777 tokens and the new to 31349.) No whole run has been
-made with the new proxy.
+it. Without the repeats the old trimming comes to 60777 tokens and the new to 31349.)
+
+One live run with the new proxy followed, on layout 5103 again, cut off after 21 minutes as planned: 60 calls,
+no error, the same five of eight steps done. At its 60th answer the conversation stood at 30946 tokens, where
+the run that broke stood at 49666, and it grew by 376 tokens an answer where that one grew by 681. So the
+limit is pushed out, not removed: at that rate it would come after about 150 answers in place of 66. No run
+that long has been made.
 
 **More of the same training made it worse.** A second night of 20000 steps on the same data, begun from the
 checkpoint above with the learning rate started over, brought the training loss down a little further (about

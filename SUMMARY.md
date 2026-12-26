@@ -82,9 +82,9 @@ Other numbers that matter:
   help. It has never been given demonstrations of its own failures, which is what lifted the small policy.
 - Long runs break the harness: after 60 to 75 tool calls the conversation no longer fits Qwen's 65536 tokens and
   the run ends on an error. A weak policy makes long runs. Most of the text was the model's own earlier
-  thinking. The proxy now leaves that out, and shortens older tool answers. Replayed on the conversation of a
-  run that broke, the error is gone (37849 tokens in place of more than 65536), but no whole run has been made
-  with it.
+  thinking. The proxy now leaves that out, and shortens older tool answers. In one live run of 60 calls the
+  conversation then stood at 30946 tokens where it had stood at 49666, and grew half as fast. That pushes the
+  limit out to about 150 calls (extrapolated, not run); it does not remove it.
 
 ## Things to know
 
