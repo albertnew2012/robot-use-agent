@@ -558,19 +558,30 @@ draw. The one lost this time (5105): while trying to tighten the wing screw GR00
 its seat, by a little less than the guard's 5 cm, and the screw came out; a script that does one step at a
 time does not go back to redo an earlier one. GR00T's first tries in this run: 27 of 79.
 
-**The agent over GR00T with the guard on** (the last morning, same checkpoint, layouts 5100 to 5102 again):
+**The agent over GR00T with the guard on** (the last morning, same checkpoint, layouts 5100 to 5103):
 the guard did its part and the harness gave out. On 5101, the layout lost to the dragged rack, the guard paused
 GR00T with the rack 2.4 cm from its place (34 cm the day before), and the agent had six of the eight steps
 done, four of them by programs, when the run broke off. On 5100 it had four done, after GR00T's try at the
 wing screw had knocked the drill out of its stand, the screw out of its hole and the wing off its seat, and
 it was starting to repair that. On 5102 the airplane was assembled, both screws tight, with only the drill
-still to go back, three steps by GR00T and four by programs. All three runs ended the same way, after 27 to
-36 minutes and 62 to 76 tool calls, with the model server's error "no user query found in messages": the
-conversation had outgrown Qwen's 65536 tokens and its beginning had been cut away. The proxy already left out
-the older pictures; what filled the rest was text, since every answer of `watch` carries the whole description
-of the scene. A weak policy makes long runs. The proxy now also cuts older answers down to their first lines
-(`agent_proxy.py`), which halves a conversation of 40 calls; that came too late for these three. None of the
-three was called finished.
+still to go back, three steps by GR00T and four by programs. On 5103 it had five done, two by GR00T and three
+by programs, and after four tries by GR00T at the wing screw was fetching a screw with its own commands.
+In the four runs the agent went on to a later step 23 times and started a step again 20 times, each time
+rightly, and it called none of them finished.
+
+All four runs ended the same way, after 27 to 36 minutes and 62 to 76 tool calls, with the model server's
+error "no user query found in messages". The model server's log has the conversation at 59897 to 63192 tokens
+at the last answer of each run, of Qwen's 65536: the next request no longer fitted and its beginning was cut
+away. The proxy already left out the older pictures. What filled the rest, counted on the fourth run: 95000
+characters of the model's own earlier thinking, 63000 of tool answers (19000 of those the harness's notes on
+where it had stored each picture) and 9000 of what the agent said. A first fix, which cut older tool answers
+short, was in place for the fourth run and did not save it: it took out too little. The proxy now also leaves
+out the thinking of all but the newest turns, and the picture notes (`agent_proxy.py`). That is tested by
+replay only: the fourth run's conversation, as it stood when the run broke, was sent to Qwen again. With the
+old trimming and a system prompt as long as the real one it gives the same error; with the new trimming it is
+answered, at 37849 tokens. (The replay lacks the tool list, so the instruction files, repeated, stand in for
+it. Without the repeats the old trimming comes to 60777 tokens and the new to 31349.) No whole run has been
+made with the new proxy.
 
 **More of the same training made it worse.** A second night of 20000 steps on the same data, begun from the
 checkpoint above with the learning rate started over, brought the training loss down a little further (about

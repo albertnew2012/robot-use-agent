@@ -56,14 +56,18 @@ def forget_pictures(messages):
 
 
 def shorten_answers(messages):
-    """Cut the older answers of tools down to their beginning. Pictures are not all that fills a long run: every
-    answer of watch carries the whole description of the scene, and after about 70 calls the conversation no
-    longer fits the model (seen with GR00T as the policy, whose failed tries make runs long: both ended on Ollama's
-    "no user query found in messages"). In groups, like the pictures, so that the cache stays usable."""
+    """Cut the older answers of tools down to their beginning, and leave out the harness's notes on where it
+    stored each picture. Pictures are not all that fills a long run: after 60 to 75 calls the conversation no
+    longer fits the model (seen with GR00T as the policy, whose failed tries make runs long: four runs ended on
+    Ollama's "no user query found in messages"). In groups, like the pictures, so that the cache stays usable."""
     answers = []
     for m in messages:
         if isinstance(m["content"], list):
             answers += [p for p in m["content"] if p.get("type") == "tool_result"]
+    for p in answers:
+        if isinstance(p.get("content"), list):
+            p["content"] = [c for c in p["content"] if not (
+                c.get("type") == "text" and c.get("text", "").startswith("[Image: source:"))] or p["content"][:1]
     for p in answers[:max(0, (len(answers) - FULL) // STEP * STEP)]:
         if isinstance(p.get("content"), str):
             if len(p["content"]) > CUT:
@@ -74,11 +78,23 @@ def shorten_answers(messages):
                     c["text"] = c["text"][:CUT] + " ... [an older answer, shortened]"
 
 
+def forget_thoughts(messages):
+    """Leave out the model's own thinking of all but its newest turns. In the fourth run that broke, the thinking
+    of earlier turns was the largest part of the text in the conversation (95000 of 168000 characters), more
+    than the answers of the tools. In groups, like the pictures."""
+    turns = [m for m in messages if m["role"] == "assistant" and isinstance(m["content"], list)
+             and any(p.get("type") in ("thinking", "redacted_thinking") for p in m["content"])]
+    for m in turns[:max(0, (len(turns) - KEEP) // STEP * STEP)]:
+        m["content"] = [p for p in m["content"] if p.get("type") not in ("thinking", "redacted_thinking")] or [
+            {"type": "text", "text": "(thought, no longer shown)"}]
+
+
 def tidy(body):
     if "messages" in body:
         messages = [dict(m, content=plain(m["content"])) for m in body["messages"]]
         forget_pictures(messages)
         shorten_answers(messages)
+        forget_thoughts(messages)
         body["messages"] = [m for m in messages if not (
             m["role"] == "system" and isinstance(m["content"], str) and "<total_tokens>" in m["content"])]
     if isinstance(body.get("system"), list):

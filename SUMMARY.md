@@ -39,9 +39,9 @@ Other numbers that matter:
   reaches the goal in 28 of 69 steps, mostly the drill's steps. With the fixed script behind it 7 of 10
   airplanes, 9 of 10 with a guard that pauses it when it shoves things about. With the agent: 2 of 3.
   A second night of the same training (to 2.6 million samples) made it worse: 5 of 31 steps on four layouts
-  against 13 of 30 before. The first night's checkpoint stays the one in use. Three more agent runs over it with
+  against 13 of 30 before. The first night's checkpoint stays the one in use. Four more agent runs over it with
   the guard on all broke off after about half an hour, when the conversation outgrew Qwen's context: one with
-  the airplane assembled and only the drill to put back, two unfinished. The guard had kept the screw rack in
+  the airplane assembled and only the drill to put back, three unfinished. The guard had kept the screw rack in
   place (2.4 cm against 34 the day before).
 - **Qwen's eyes.** Shown pictures of a part the policy had let go in the wrong place, it said "not done" 2 times
   in 21. Its answer follows the wording of the question more than the picture.
@@ -81,8 +81,10 @@ Other numbers that matter:
 - GR00T seldom places a part (body 1 of 10, wing 0 of 9), and more training on the same demonstrations did not
   help. It has never been given demonstrations of its own failures, which is what lifted the small policy.
 - Long runs break the harness: after 60 to 75 tool calls the conversation no longer fits Qwen's 65536 tokens and
-  the run ends on an error. A weak policy makes long runs. The proxy now shortens older answers; that is tested
-  on a made-up conversation only.
+  the run ends on an error. A weak policy makes long runs. Most of the text was the model's own earlier
+  thinking. The proxy now leaves that out, and shortens older tool answers. Replayed on the conversation of a
+  run that broke, the error is gone (37849 tokens in place of more than 65536), but no whole run has been made
+  with it.
 
 ## Things to know
 
