@@ -12,9 +12,12 @@ agent (Claude Code) --MCP--> mcp_server.py --HTTP--> robot/robot_server.py --> w
 
 ## The toy airplane in Isaac Sim
 
-The assembly demo on the GR00T 2 page, much reduced: one Franka arm in Isaac Sim, a small learned policy, the
-same kind of programs, and Qwen 3.8 as the agent. On 20 new layouts the policy assembled 4 airplanes by itself
-and 20 with the agent watching, stopping and repairing. Write-up, numbers and how to run it: [PLANE.md](PLANE.md).
+The assembly demo on the GR00T 2 page, much reduced: one Franka arm in Isaac Sim, a small learned policy (and
+GR00T N1.7, fine-tuned here), the same kind of programs, and Qwen 3.8 as the agent. On 20 new layouts the policy
+assembled 4 airplanes by itself and 20 with the agent watching, stopping and repairing. With no description
+of the scene from the simulator, going by a depth camera's measurement, the agent assembled 18 of 20 on layouts
+nothing had been tried on. One page: [SUMMARY.md](SUMMARY.md). Write-up, numbers and how to run it:
+[PLANE.md](PLANE.md).
 
 ## Run it (mock world, no GPU)
 
