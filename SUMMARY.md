@@ -28,7 +28,7 @@ Twenty layouts none of it had seen, the small policy `small_v5`, unless a row sa
 | **the agent, told the scene by the simulator** | **20 of 20** | 0 | 617 s |
 | the agent with pictures only (six layouts) | 6 of 6 | 0 | 1231 s |
 | the agent with the depth camera's measurement | 17 of 20 | 0 | 983 s |
-| the agent with the measurement and the drill's own report, on layouts nothing was tried on | 12 of 13 so far | 0 | 544 s |
+| **the agent with the measurement and the drill's own report, on 20 layouts nothing was tried on** | **18 of 20** | 0 | 560 s |
 
 Other numbers that matter:
 
@@ -39,10 +39,12 @@ Other numbers that matter:
   airplanes, 9 of 10 with a guard that pauses it when it shoves things about. With the agent: 2 of 3.
 - **Qwen's eyes.** Shown pictures of a part the policy had let go in the wrong place, it said "not done" 2 times
   in 21. Its answer follows the wording of the question more than the picture.
-- **The measurement** is right on all 634 recorded moments, after two corrections made on those same moments. In
-  the agent runs it was wrong once (a body lying 20 mm along its tray), which is fixed.
-- **The agent's decisions.** Told by the simulator: 176 of 176 right. With the measurement: 130 of 132; both wrong
-  ones came from that one wrong measurement. It never called an unfinished airplane done.
+- **The measurement** is right on all 634 recorded moments, after two corrections made on those same moments. The
+  agent runs then showed two flaws its own test had not (a body lying 20 mm along its tray taken for seated; a
+  wing lying across the tray's rim making a screwed-down body look unseated). Both are fixed.
+- **The agent's decisions** to go on to the next step or to try a step again, held against the true scene. Told
+  by the simulator: 176 of 176 right. With the measurement: 130 of 132, then 161 of 162 in the last batch; every
+  wrong one came from a wrong measurement. It never called an unfinished airplane done.
 
 ## What it shows
 
@@ -57,10 +59,13 @@ Other numbers that matter:
 
 ## What still fails
 
-- A body that ends up on its side: no program can right it.
-- A screw lying with its head on another part: the clearing program cannot take it, and can shove the wheel base.
-- The policy pushing the screw rack or the wheel base out of reach. The guard against it reads the simulator,
-  so it is not there when the agent runs on the measurement alone.
+- The policy pushing the screw rack or the whole airplane 10 to 20 cm across the table. Three of the four
+  layouts lost in the last two batches went that way. The guard against it reads the simulator, so it is not
+  there when the agent runs on the measurement alone.
+- A top wing that ends up leaning against the airplane with its knob jammed: no program can take it.
+- A body on its side, and a screw lying with its head on another part. Both lost layouts on Dec 25. Programs for
+  both were written that night (a body lying flat on its side is righted 6 times in 8; the screw is pushed to
+  open table, 8 of 8) and pass on staged scenes; no agent run has used them yet.
 - The policy's first step fails more often after the arm has swung aside for a measurement (about 4 in 10
   against 1 in 4). Cause not found.
 - GR00T seldom places a part (body 1 of 10, wing 0 of 9).
