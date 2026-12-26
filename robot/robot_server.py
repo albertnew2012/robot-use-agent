@@ -35,7 +35,7 @@ class Robot:
         self.free_programs = False  # True: assembly steps may be done by program without the policy trying first
         self.drill_signal = False  # with oracle off: the drill itself reports a screw it has driven down
         self.guard = False  # with oracle on: pause a policy that shoves the rack, the stand or a part across the table
-        self.force_guard = 0.0  # newtons of sideways push on the hand, held for half a second, at which the policy is paused (0: off)
+        self.force_guard = 0.0  # newtons of sideways push on the hand: travelling 3 cm under more than this pauses the policy (0: off)
         self.commands = queue.Queue()
         self.changed = threading.Condition()
         self.job = None  # the current or most recent motion
@@ -193,15 +193,21 @@ class Robot:
                                 % (name.replace("_", " "), round(100 * float(np.linalg.norm(here - rest[name])))))
                     return self._finish("pushed")
         if self.force_guard and getattr(self.world, "feel", False):
-            # The same guard from what the arm itself feels, for runs without the simulator: the hand pressing
-            # sideways against something for half a second. Lifting, squeezing and pressing down do not count.
-            push = self.world.push()
-            job["peak"] = max(job.get("peak", 0.0), push)
-            job["pushing"] = job.get("pushing", 0) + 1 if push > self.force_guard else 0
-            if job["pushing"] == 10:
-                self._event("PUSHING: the hand has pressed sideways against something for half a second (%d N): the policy has been paused"
-                            % round(push))
-                return self._finish("pushing")
+            # The same guard from what the arm itself feels, for runs without the simulator. Force alone does not
+            # tell: setting the drill into its stand presses sideways with up to 7 N, shoving the screw rack with
+            # 3 to 5. What tells is the hand travelling while it presses: 3 cm sideways at a steady height, low
+            # over the table, with the push never letting up. In 62 ordinary tries the most was 1.8 cm. (Higher
+            # up it is not counted: a screw carried in a skewed grip also reads a few newtons, all the way.)
+            push, here = self.world.push(), np.array(obs["eef_position"])
+            if push <= self.force_guard or here[2] > 0.15:
+                job.pop("pushed_from", None)
+            else:
+                if "pushed_from" not in job or abs(here[2] - job["pushed_from"][2]) > 0.02:
+                    job["pushed_from"] = here  # rising or sinking: lifting something out, not shoving
+                if np.linalg.norm(here[:2] - job["pushed_from"][:2]) > 0.03:
+                    self._event("PUSHING: the hand has shoved something 3 cm across the table (it felt %d N sideways all the way): "
+                                "the policy has been paused" % round(push))
+                    return self._finish("pushing")
         if not self.oracle and hasattr(self.world, "progress"):
             # Without the simulator's description nobody tells the agent that a goal holds. What the robot's own
             # body knows is that the fingers held something and have opened: the policy is paused there, for the
@@ -766,8 +772,8 @@ def main():
     ap.add_argument("--no-agent-cameras", action="store_true", help="plane only: only the two cameras of the policy")
     ap.add_argument("--free-programs", action="store_true", help="for tests: programs may run before the policy has tried")
     ap.add_argument("--drill-signal", action="store_true", help="plane with --no-oracle: the drill reports a screw it has driven down")
-    ap.add_argument("--force-guard", type=float, default=0.0, help="plane: pause a policy whose hand presses sideways against something "
-                    "with more than this many newtons for half a second, as felt by a contact sensor on the hand (0: off)")
+    ap.add_argument("--force-guard", type=float, default=0.0, help="plane: pause a policy whose hand travels 3 cm sideways while it "
+                    "presses against something with more than this many newtons, as felt by a contact sensor on the hand (0: off; 2 is a fair value)")
     ap.add_argument("--guard", action="store_true", help="plane: pause a policy that pushes the rack, the stand, the wheel base or a loose part across the table")
     args = ap.parse_args()
     if args.force_guard:
