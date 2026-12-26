@@ -1,0 +1,79 @@
+# Summary: the toy airplane with an agent, Dec 23 to 26
+
+The aim was to rebuild, small, the agent demo on NVIDIA's GR00T 2 page (`agentic_assembly_plane.mp4`): a language
+model watches a learned policy assemble a toy airplane, stops it when it goes wrong, repairs the scene with
+programs and hands back. Everything runs on this desktop (two RTX 3090). Details, numbers and commands are in
+[PLANE.md](PLANE.md); the earlier work on LIBERO is in [README.md](README.md).
+
+## What was built
+
+| Part | What it is | Where |
+|---|---|---|
+| The task | a Franka arm, a toy airplane of five kinds of part, eight steps (body, screw, tighten, drill back, wing, screw, tighten, drill back) in Isaac Sim | [robot/plane_world.py](robot/plane_world.py), [robot/plane_parts.py](robot/plane_parts.py) |
+| Programs | each step, the repairs and a pull check, written as code over exact positions | [robot/plane_programs.py](robot/plane_programs.py) |
+| A small policy | 25 million weights, two cameras in, hand motion out, trained here on scripted demonstrations plus seven rounds in which programs took over where it failed | [robot/small_policy.py](robot/small_policy.py), [train/](train/) |
+| GR00T N1.7 | fine-tuned on the same recordings on one 24 GB card | [train/finetune_groot_24gb.py](train/finetune_groot_24gb.py) |
+| The agent | Qwen 3.8 on this machine (Ollama), run by Claude Code as the harness, 17 tools over MCP, a guide and a recovery skill | [mcp_plane.py](mcp_plane.py), [agent_plane/](agent_plane/) |
+| A measurement | the top camera's colours and depth turned into "where is each part, which steps hold", to stand in for the simulator's own description | [robot/plane_sight.py](robot/plane_sight.py) |
+| Tests | the policy alone, a fixed script, the agent; each of the agent's decisions held against the true scene; the model's eyes and the measurement on recorded moments | [eval/](eval/) |
+
+## Results
+
+Twenty layouts none of it had seen, the small policy `small_v5`, unless a row says otherwise.
+
+| Who supervises the policy, and what it is told about the scene | Airplanes assembled | Said "done" wrongly | Median time |
+|---|---|---|---|
+| nobody | 4 of 20 | | |
+| a fixed script that reads the simulator | 20 of 20 | | |
+| **the agent, told the scene by the simulator** | **20 of 20** | 0 | 617 s |
+| the agent with pictures only (six layouts) | 6 of 6 | 0 | 1231 s |
+| the agent with the depth camera's measurement | 17 of 20 | 0 | 983 s |
+| the agent with the measurement and the drill's own report, on layouts nothing was tried on | 12 of 13 so far | 0 | 544 s |
+
+Other numbers that matter:
+
+- **The policy.** Its first try at a step reaches the goal 82 percent of the time; two more takeover rounds made
+  that 90 and 91 percent (`small_v6`, `small_v7`), and the newest assembles 13 of 20 airplanes alone.
+- **GR00T N1.7** after 2.1 million samples (16 percent of NVIDIA's own fine-tuning budget for LIBERO): first try
+  reaches the goal in 28 of 69 steps, mostly the drill's steps. With the fixed script behind it 7 of 10
+  airplanes, 9 of 10 with a guard that pauses it when it shoves things about. With the agent: 2 of 3.
+- **Qwen's eyes.** Shown pictures of a part the policy had let go in the wrong place, it said "not done" 2 times
+  in 21. Its answer follows the wording of the question more than the picture.
+- **The measurement** is right on all 634 recorded moments, after two corrections made on those same moments. In
+  the agent runs it was wrong once (a body lying 20 mm along its tray), which is fixed.
+- **The agent's decisions.** Told by the simulator: 176 of 176 right. With the measurement: 130 of 132; both wrong
+  ones came from that one wrong measurement. It never called an unfinished airplane done.
+
+## What it shows
+
+1. The loop of the demo works end to end with a local model: watch, stop, repair, hand back, verify, and a
+   pull on the wing before saying "done".
+2. A fixed script gets the same 20 of 20 when it is told the scene. What the agent adds is that the same
+   supervision works from a page of instructions, and that it leaves more steps to the policy.
+3. Verification is the weak link, and a vision-language model looking at pictures is not the answer to it.
+   A plain measurement from a depth camera is: with it the agent decides as well as when the simulator tells it.
+4. Nearly every airplane lost with the measurement was lost by the repair programs or by the policy shoving
+   things about, not by the agent's judgement.
+
+## What still fails
+
+- A body that ends up on its side: no program can right it.
+- A screw lying with its head on another part: the clearing program cannot take it, and can shove the wheel base.
+- The policy pushing the screw rack or the wheel base out of reach. The guard against it reads the simulator,
+  so it is not there when the agent runs on the measurement alone.
+- The policy's first step fails more often after the arm has swung aside for a measurement (about 4 in 10
+  against 1 in 4). Cause not found.
+- GR00T seldom places a part (body 1 of 10, wing 0 of 9).
+
+## Things to know
+
+- The measurement needs a toy: flat colours, known drawings, one camera straight above, exact depth. With
+  depth noise it needs the usual smoothing first (then at most 7 of 634 moments wrong up to 8 mm of noise).
+- The agent runs with the measurement were restarted several times as they showed flaws in my own code. Each
+  restart is described in PLANE.md and the earlier runs are kept (`runs/sight-v1`, `runs/sight-v2`, `runs/sight2-*`).
+- The small policy is a model I added; you asked for GR00T. GR00T alone was too weak after the first day.
+- README.md shows as modified in git: an editor reformatted its tables. That change is not mine and is neither
+  committed nor reverted.
+- Films: [runs/film_plane_4x.mp4](runs/film_plane_4x.mp4) (the agent told by the simulator),
+  [runs/film_plane2_4x.mp4](runs/film_plane2_4x.mp4) (with the measurement, over GR00T, with pictures only).
+  `runs/`, `data/` and `checkpoints/` are not in git.
