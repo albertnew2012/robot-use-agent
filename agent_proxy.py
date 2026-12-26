@@ -5,7 +5,8 @@ token budget. A local model then finds a difference near the start and reads the
 step: 20 to 30 seconds for each call late in a run.
 It also ends endless thinking: after THINK characters without an answer the model is asked again, with the end of its
 own thoughts and thinking switched off, to say what it does next. It wakes Ollama up when that no longer answers.
-And it leaves out all but the newest camera pictures, so that a long run does not outgrow the model.
+And it leaves out all but the newest camera pictures and shortens the older answers of tools, so that a long run
+does not outgrow the model.
 Standard library only.
 
     python3 agent_proxy.py            # listens on 11500, passes on to Ollama on 11434
@@ -22,6 +23,7 @@ OLLAMA = "http://localhost:11434"
 THINK = 9000  # characters, about 40 seconds
 SILENCE = 120  # seconds without a word before the model is loaded anew
 KEEP, STEP = 6, 6  # pictures: the newest 6 to 11 stay in the conversation
+FULL, CUT = 16, 300  # tool answers: the newest 16 to 21 stay whole, older ones keep their first 300 characters
 
 
 def plain(content):
@@ -53,10 +55,30 @@ def forget_pictures(messages):
         holder[i] = {"type": "text", "text": "[an older picture, no longer shown]"}
 
 
+def shorten_answers(messages):
+    """Cut the older answers of tools down to their beginning. Pictures are not all that fills a long run: every
+    answer of watch carries the whole description of the scene, and after about 70 calls the conversation no
+    longer fits the model (seen with GR00T as the policy, whose failed tries make runs long: both ended on Ollama's
+    "no user query found in messages"). In groups, like the pictures, so that the cache stays usable."""
+    answers = []
+    for m in messages:
+        if isinstance(m["content"], list):
+            answers += [p for p in m["content"] if p.get("type") == "tool_result"]
+    for p in answers[:max(0, (len(answers) - FULL) // STEP * STEP)]:
+        if isinstance(p.get("content"), str):
+            if len(p["content"]) > CUT:
+                p["content"] = p["content"][:CUT] + " ... [an older answer, shortened]"
+        elif isinstance(p.get("content"), list):
+            for c in p["content"]:
+                if c.get("type") == "text" and len(c.get("text", "")) > CUT:
+                    c["text"] = c["text"][:CUT] + " ... [an older answer, shortened]"
+
+
 def tidy(body):
     if "messages" in body:
         messages = [dict(m, content=plain(m["content"])) for m in body["messages"]]
         forget_pictures(messages)
+        shorten_answers(messages)
         body["messages"] = [m for m in messages if not (
             m["role"] == "system" and isinstance(m["content"], str) and "<total_tokens>" in m["content"])]
     if isinstance(body.get("system"), list):
