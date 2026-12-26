@@ -434,7 +434,7 @@ class Robot:
             if far and min(far.values()) < 0.03:
                 screw["name"] = min(far, key=far.get)
                 free.discard(screw["name"])
-        self._primitive("joints", 6.0, joints=home.tolist(), within=0.003)
+        self._primitive("joints", 6.0, joints=home.tolist(), within=0.0005)
         return report
 
     def scene(self):
@@ -537,7 +537,7 @@ class Robot:
                 return self.status()
         x, y, z = self.status()["eef_position"]
         self._primitive("move", 4.0, target=[x, y, max(z, float(self.world.start_position[2]))])  # up first
-        return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist(), within=0.003)
+        return self._primitive("joints", 10.0, joints=self.world.start_joints.tolist(), within=0.0005)
 
     def approach(self, name):
         """Open, go to travel height, straighten the gripper and stop above an object. A drawer is approached from
@@ -661,6 +661,9 @@ class Robot:
 
         return self._on_sim(fresh)
 
+    def policy_state(self):  # for you, not the agent: the numbers the policy is given besides its pictures
+        return {"state": [float(v) for v in self._on_sim(self.world.state)], "joints": [float(v) for v in self._on_sim(self.world.joints)]}
+
     def disturb(self, name, **how):  # for you, not the agent: nudge an object mid-run (plane: or put it somewhere)
         return {"moved": self._on_sim(lambda: self.world.disturb(name, **how))}
 
@@ -698,7 +701,7 @@ def serve(robot, port):
             try:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 method, args = body["method"], body.get("args", {})
-                if method not in AGENT_METHODS | {"disturb", "reset", "tidy"}:
+                if method not in AGENT_METHODS | {"disturb", "reset", "tidy", "policy_state"}:
                     return self._send(404, {"error": "unknown method"})
                 if method not in ("images", "status", "watch", "scene", "places", "marked", "close_ups"):
                     robot._log({"call": method, "args": args})
