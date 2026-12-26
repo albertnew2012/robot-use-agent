@@ -29,6 +29,7 @@ Twenty layouts none of it had seen, the small policy `small_v5`, unless a row sa
 | the agent with pictures only (six layouts) | 6 of 6 | 0 | 1231 s |
 | the agent with the depth camera's measurement | 17 of 20 | 0 | 983 s |
 | **the agent with the measurement and the drill's own report, on 20 layouts nothing was tried on** | **18 of 20** | 0 | 560 s |
+| a fixed script with the same measurement and report, on those same 20 layouts (three rounds) | 19, 18 and 20 of 20 | 0 | |
 
 Other numbers that matter:
 
@@ -50,8 +51,10 @@ Other numbers that matter:
 
 1. The loop of the demo works end to end with a local model: watch, stop, repair, hand back, verify, and a
    pull on the wing before saying "done".
-2. A fixed script gets the same 20 of 20 when it is told the scene. What the agent adds is that the same
-   supervision works from a page of instructions, and that it leaves more steps to the policy.
+2. A fixed script does as well as the agent, both when the simulator tells it the scene (20 of 20) and when it
+   goes by the measurement (18 to 20 of 20). Once every step can be checked reliably, "try the policy, check,
+   else call the program" needs no language model. What the agent adds is that the same supervision works from
+   a page of instructions, that it leaves more steps to the policy, and that it says in words what failed.
 3. Verification is the weak link, and a vision-language model looking at pictures is not the answer to it.
    A plain measurement from a depth camera is: with it the agent decides as well as when the simulator tells it.
 4. Nearly every airplane lost with the measurement was lost by the repair programs or by the policy shoving
@@ -60,12 +63,13 @@ Other numbers that matter:
 ## What still fails
 
 - The policy pushing the screw rack or the whole airplane 10 to 20 cm across the table. Three of the four
-  layouts lost in the last two batches went that way. The guard against it reads the simulator, so it is not
-  there when the agent runs on the measurement alone.
-- A top wing that ends up leaning against the airplane with its knob jammed: no program can take it.
-- A body on its side, and a screw lying with its head on another part. Both lost layouts on Dec 25. Programs for
-  both were written that night (a body lying flat on its side is righted 6 times in 8; the screw is pushed to
-  open table, 8 of 8) and pass on staged scenes; no agent run has used them yet.
+  layouts lost in the last two agent batches went that way. The guard against it reads the simulator. A guard
+  from what the hand feels was built that night: it notices the hand shoving the heavy rack, and does not
+  notice a held part shoving the light airplane.
+- The repairs. A top wing dropped in front of the nose with its knob out of reach, a body on its side, a screw
+  lying with its head on another part: each lost layouts on Dec 25. Programs for all three were written that
+  night and pass on staged scenes (the wing 5 times in 8, the body 6 in 8, the screw 8 in 8). They ran in the
+  script's later rounds; no agent run has used them yet.
 - The policy's first step fails more often after the arm has swung aside for a measurement (about 4 in 10
   against 1 in 4). Cause not found.
 - GR00T seldom places a part (body 1 of 10, wing 0 of 9).

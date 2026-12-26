@@ -658,6 +658,10 @@ Without the simulator's description (the server hides the scene and pauses the p
     python3 eval/plane_probe.py sight --seeds 5200:5240 --url http://127.0.0.1:8910 --tag sight
     ~/isaaclab-env/bin/python eval/plane_sight_check.py --noise 0,2,4 --smooth 5       # again, without the simulator
 
+    # the fixed script that goes by the measurement alone (server: --no-oracle --drill-signal --free-programs;
+    # add --force-guard 2 for the guard from what the hand feels)
+    python3 eval/plane_eval.py --mode measured --seeds 5140:5160 --url http://127.0.0.1:8910 --tag script-sight
+
 GR00T N1.7 as the policy (its server from `~/Desktop/Isaac-GR00T`, 7 GB; `--guard` pauses a policy that shoves
 the rack, the stand, the wheel base or a loose part across the table):
 
