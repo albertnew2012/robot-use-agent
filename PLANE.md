@@ -269,6 +269,47 @@ the drill does not report; the pull check says how many grams came up. Its guide
   which led to the fixes of `cap_clear` and of the body program), the second after four (to make the arm's
   return exact, which turned out not to matter). Their runs are kept in `runs/sight-v1` and `runs/sight-v2`.
 
+### With the drill's own report, on layouts nothing had been tried on
+
+The measured agent once more, with what the first batch had taught. The drill reports a screw it has driven down
+(`--drill-signal`), as a power screwdriver would, so the policy is paused there with the drill in its hand and
+"put the drill back" is a step of its own again. The measurement has its check that the body lies over the
+tray's middle, the pull check reads on the way up, and the guide says never to let a held part fall. And it ran
+on layouts that neither I nor any of the code had seen.
+
+| | No report from the drill, layouts 5100 to 5119 (above) | With the report, 5120 to 5127 (stopped after eight) | With the report, 5140 to 5159 |
+|---|---|---|---|
+| Assembled | 17 of 20 | 6 of 8 | **18 of 20** |
+| ... and declared so after the pull check | 12 | 6 | 18 |
+| ... assembled, but out of time first | 5 | 0 | 0 |
+| Said "done" wrongly | 0 | 0 | 0 |
+| Went on to a later step, and how often every step before really held | 96, 94 times | 46, 43 times | 133, always |
+| Tried a step again, and how often it really had not held | 36, always | 10, always | 29, 28 times |
+| Steps the agent gave to a program | 23 | 11 | 18 |
+| Median time on the clock | 983 s | 757 s | 560 s |
+
+- **With the drill's report the agent is as quick with a depth camera as with the simulator's description** (560 s
+  against 617 s), and no run ended with the airplane assembled and the clock run out. It needs fewer looks:
+  tightening and the drill's way back are checked by one measurement.
+- **Its decisions were right 161 times in 162 in the last batch.** The one step it redid without need was a body
+  it had been told was "75 mm off the tray's middle": a top wing lay across the rim and hid half of it. A
+  tightened tail screw now settles that the body is in its tray. That is the second flaw of the measurement
+  that only agent runs brought out (the first was the body lying along its tray, layout 5113); its own test of
+  634 moments showed neither.
+- **The four layouts lost in the two batches were lost to the policy pushing things, and to what the programs
+  cannot do afterwards.** 5127: it shoved the screw rack 22 cm toward the robot, out of the programs' reach and
+  out of the part of the table the camera looks at. 5148 and 5157: at the wing step it shoved the whole
+  airplane 13 and 16 cm, and the wing ended leaning against it with its knob where nothing can take it; on
+  5148 the agent said so and stopped, on 5157 the time ran out. 5120: the agent itself opened the gripper with
+  the body 29 cm up, and the body ended on its side (the guide now forbids that, and a program rights such a body).
+- **The guard against shoving is not here.** It reads the simulator, and this agent is not given the simulator.
+  With the description the small policy never moved the wheel base more than 3.4 cm in a run; in these
+  batches it moved it more than 4.5 cm in 15 of 48 runs. Why it pushes more here is open; the first step
+  failing more often after a measurement (above) is part of it.
+- The first of the two batches was stopped after eight layouts to make two changes (the guide's line about
+  letting parts fall, and a program's report of a body on its side) and started again on other layouts, so that
+  the last column is one setup from beginning to end.
+
 ## What is the same and what is not
 
 | | NVIDIA's demo | Here |
