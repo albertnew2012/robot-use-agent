@@ -80,9 +80,12 @@ The agent. It lost no layout here, but:
 - It depends on the simulator's description of the scene (`where` in `watch` and `check_assembly`) to know that a
   step's goal holds. It looks at the pictures and often says what it sees in them, but nothing in these runs
   shows that it could do without the description. A real robot would need a perception step in its place.
+  The next section takes the description away: with pictures only, and with a depth camera's measurement.
 - Its repairs are programs that read exact positions. Three cases are beyond them and would end a run: a body
   lying on its side, an airplane pushed out of the arm's reach, a wing whose knob is jammed against the body.
-  None happened in these twenty layouts.
+  None happened in these twenty layouts. In the runs without the description they did: the layouts lost there
+  were lost to a body on its side, to the screw rack pushed out of reach, to a screw that `cap_clear` could
+  not take, and one to a wrong measurement.
 - It follows the advice it was given ("after two failures at one step, use the program"). When it did something
   of its own, it was small: opening the gripper to let a held wing settle (layout 5117; the wing landed askew and
   it then took it off and started the step again).
