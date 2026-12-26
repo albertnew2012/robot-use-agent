@@ -386,6 +386,8 @@ commoner case. It is in the code, off unless asked for, and makes no claim beyon
 | Policy | GR00T 2, post-trained on teleoperation | a small policy trained from scratch on scripted demonstrations; GR00T N1.7 was fine-tuned too and reaches four steps in ten (below) |
 | Agent | a reasoning model with tools | Qwen 3.8 through Ollama, with Claude Code as the harness |
 | Agent's tools | policy (start, stop, mode), cameras, CaP programs | the same three kinds |
+| How the agent knows a step is done | not said on the page; the pipeline has perception providers | three ways tried: told by the simulator (20 of 20), its own eyes (not reliable), a measurement from a depth camera (18 of 20 on new layouts) |
+| What the agent is worth | 98 of 100 against 71 to 84 for the policy alone | 20 of 20 against 4 for the policy alone; but a fixed script with the same checks does as well |
 | Fits | real chamfers, a real thread, a real socket | rules of the simulator (next section) |
 
 ## The pipeline
