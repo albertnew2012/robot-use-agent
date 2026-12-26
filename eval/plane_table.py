@@ -15,7 +15,9 @@ STEPS = ["body", "tail_screw", "tail_tight", "tail_drill", "wing", "wing_screw",
 
 
 def median(values):
-    return sorted(values)[len(values) // 2] if values else 0
+    """The middle value; of an even count, the mean of the two in the middle."""
+    v = sorted(values)
+    return 0 if not v else v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2
 
 
 def alone(path):

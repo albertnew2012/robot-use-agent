@@ -15,7 +15,7 @@ row, the same policy (`small_v5`) in every row:
 | nobody: one try per step, on to the next step only when the goal holds | 4 of 20 | 3.2 | all | none | | 127 s simulated |
 | nobody: up to three tries per step, nothing set right in between | 4 of 20 | 3.5 | all | none | | 180 s simulated |
 | a fixed script: one try per step; if the goal does not hold, tidy up and call the program | 20 of 20 | 8.0 | 131 of 160 | 29 of 160 | | 233 s simulated |
-| **the agent** (Qwen 3.8): watches, stops, repairs, hands back | **20 of 20** | 8.0 | 149 of 160 | 11 of 160 | 0 of 20 | 626 s on the clock (276 s simulated) |
+| **the agent** (Qwen 3.8): watches, stops, repairs, hands back | **20 of 20** | 8.0 | 149 of 160 | 11 of 160 | 0 of 20 | 617 s on the clock (276 s simulated) |
 
 For comparison, NVIDIA's page gives 98 of 100 with the agent and 71 to 84 for the policy alone, on a real robot
 and a much harder version of the task.
@@ -191,6 +191,52 @@ How much of that is earned:
   none at 4 mm and 2 at 8 mm. The filter is an option (`measure(view, smooth=5)`) and was off in the agent runs.
 - **It needs a toy.** Flat colours, known drawings, one camera straight above, nothing in the way. It is a
   stand-in for the kind of perception a real cell would have, sized to this scene.
+
+### The agent with the measurement in place of the description
+
+The same agent, policy (`small_v5`) and twenty layouts as in the results table, on a server that tells it
+nothing about the scene (`--no-oracle`). What it has instead: `check_assembly` is the measurement above; the
+policy is paused when the gripper lets go of what it held (LET GO), since nobody announces that a goal holds;
+the drill does not report; the pull check says how many grams came up. Its guide is
+[agent_plane_sight/AGENTS.md](agent_plane_sight/AGENTS.md). 25 minutes for each layout, as before.
+
+| | Told by the simulator | Told by the depth camera |
+|---|---|---|
+| Assembled | 20 of 20 | 17 of 20 |
+| ... and declared so by the agent after its pull check | 20 | 12 |
+| ... assembled, but the 25 minutes ran out before the last step or the check | 0 | 5 |
+| Said "done" wrongly | 0 | 0 |
+| Steps that hold at the end, of 160 | 160 | 139 |
+| Steps the agent gave to a program | 11 | 23 |
+| Went on to a later step, and how often every step before really held | 140, always | 96, 94 times |
+| Tried a step again, and how often it really had not held | 36, always | 36, always |
+| Median time on the clock | 617 s | 983 s |
+
+- **The agent's judgement was as good as its instrument.** Whenever it tried a step again, the step really had
+  failed; it never redid a step that was done (the pictures-only agent did, below). Both times it went on
+  wrongly it had been told wrongly: on layout 5113 the measurement called a body seated that lay 20 mm along the
+  tray with its nose up on the rim. That came from a tolerance I had widened for one layout of the measurement's
+  own test. It is corrected (the body must also be over the tray's middle, checked live on bodies put 21 mm off)
+  and not in these numbers.
+- **Three layouts were lost, none of them by a wrong "done".** 5113 as above (the run then broke off on an error
+  of the model server). On 5110 and 5114 it was the repair programs: a screw that the policy had dropped lay
+  with its head on the wheel base or on the body, `cap_clear` could not take it, and on 5110 its try shoved the
+  wheel base 5 cm and tipped the body, which a later program then laid on its side. The programs cannot right
+  a body that lies on its side.
+- **Five more ran out of time one step short, all at the same place:** the drill was not back in its stand.
+  Without a report from the drill the policy has to bring the drill back unasked after tightening, under the
+  sentence "tighten ...", and it often drops it instead. With the simulator's description the server stops the
+  policy the moment the screw is down, and "put the drill back" is then a step of its own, which the policy
+  did 20 times in 20.
+- **The first step fails more often here**, and each failure leads into the repairs: the body was not seated
+  after the policy's first try on 7 of the 20 layouts, against 3 of 20 with the simulator's description. The
+  one difference at the start is that the arm has swung aside for a measurement and come back. Over all my tests the first step fails about 4 times in 10 after such a swing and about 1 time in 4
+  from the reset posture, though not on every layout, and bringing the arm back to within a tenth of a
+  millimetre did not clearly change it. I have not found the cause. A policy that has seen every demonstration
+  of this step begin from exactly one posture may simply be touchy about it.
+- **This was the third start of this batch.** The first was stopped after one layout (a screw under the body,
+  which led to the fixes of `cap_clear` and of the body program), the second after four (to make the arm's
+  return exact, which turned out not to matter). Their runs are kept in `runs/sight-v1` and `runs/sight-v2`.
 
 ## What is the same and what is not
 
