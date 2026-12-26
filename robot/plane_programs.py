@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 import plane_parts as P
-from plane_world import down_quat, quat_inv, rotate, yaw_of, yaw_quat
+from plane_world import down_quat, quat_inv, quat_mul, rotate, yaw_of, yaw_quat
 
 TRAVEL = 0.30  # height of the fingertip point when carrying something across the table
 STAGES = [  # (key, what the policy is told)
@@ -618,13 +618,70 @@ def take_off_wing(m):
     let_go(m)
 
 
+def right_body(m):
+    """The body lying on its side: taken by the upper part of its two faces (it is 45 mm thick there), lifted,
+    carried to a free spot, turned in the air until its underside looks nearly down, and let go just above the
+    table, where it falls the last few degrees onto its underside. (Pushing it over was tried first: it slides.)
+    Returns None, or why not."""
+    for attempt in range(2):
+        pose = m.pose("body")
+        if lean(pose) < 30:
+            return None
+        up = rotate(pose[1], [0, 0, 1.0])  # the way its upper face looks: level with the table when it lies on its side
+        if np.linalg.norm(up[:2]) < 0.7:
+            return "the body lies upside down or leans on something: no program here can right it"
+        h = up[:2] / np.linalg.norm(up[:2])
+        along = rotate(pose[1], [1.0, 0, 0])
+        along[2] = 0.0
+        along /= np.linalg.norm(along)
+        grip = frame(pose, [0.03, 0.0, P.BODY_TOP / 2])  # between the two ridges, in the middle of its thickness
+        grip[2] = 0.038  # 12 mm below the edge that is up
+        # the fingers on its two faces: the hand's turn is the way the line across the fingers looks, here along the body
+        g = easiest((math.atan2(along[1], along[0]), math.atan2(along[1], along[0]) + math.pi), grip)
+        # the turn about its long axis that brings the underside (it looks toward -h) to look down
+        sign = 1.0 if rotate(turn_about(along, math.pi / 2), [-h[0], -h[1], 0.0])[2] < 0 else -1.0
+        spot = free_spot(m, ((0.45, 0.62), (-0.28, 0.28)))
+        m.gripper(False, 0.3)
+        here, _ = m.hand()
+        if here[2] < TRAVEL - 0.03:
+            m.move([here[0], here[1], TRAVEL], seconds=5, passing=True)
+        m.move([grip[0], grip[1], TRAVEL], g, passing=True)
+        m.move(grip, g, seconds=6, within=0.003, speed=0.5)
+        m.gripper(True)
+        if m.width() < 0.030:
+            m.gripper(False, 0.3)
+            m.move([grip[0], grip[1], TRAVEL], g, seconds=5, passing=True)
+            continue  # the fingers closed on less than its thickness: not on its two faces
+        m.move([grip[0], grip[1], 0.20], g, seconds=6, within=0.01)
+        m.move([spot[0], spot[1], 0.20], g, seconds=8, within=0.01)
+        # Turned by 50 degrees: past the 42 at which it tips onto its underside by itself, and as far as the hand
+        # can go without its housing meeting the table when the body's lowest edge is just above it.
+        for angle in (25, 50):
+            m.move([spot[0], spot[1], 0.20], seconds=5, within=0.015,
+                   quat=quat_mul(turn_about(along, sign * math.radians(angle)), down_quat(g)))
+        tilted = quat_mul(turn_about(along, sign * math.radians(50)), down_quat(g))
+        m.move([spot[0], spot[1], 0.047], seconds=8, within=0.004, speed=0.3, quat=tilted)  # its lowest edge 5 mm up
+        m.gripper(False, 0.5)
+        m.wait(0.3)
+        back = rotate(tilted, [0.0, 0.0, 1.0]) if rotate(tilted, [0.0, 0.0, 1.0])[2] > 0 else -rotate(tilted, [0.0, 0.0, 1.0])
+        out = np.array([spot[0], spot[1], 0.047]) + 0.08 * back  # the fingers straight back out, the way they point
+        m.move(out, seconds=5, within=0.01, speed=0.4, quat=tilted)
+        m.wait(0.5)
+        m.move([out[0], out[1], TRAVEL], g, seconds=6, passing=True)
+    return None if lean(m.pose("body")) < 30 else "the body still lies on its side"
+
+
 def to_table(m, name):
     """The body or the top wing from wherever it sits askew (on the airplane, on another part) to a free spot of
     the table, where it lies flat and can be taken properly."""
     if name == "top_wing":
         return take_off_wing(m)
     if lean(m.pose(name)) > 45:
-        return "the %s lies on its side: no program here can right it" % name
+        problem = right_body(m)
+        if problem:
+            return problem
+        if not (lean(m.pose(name)) > 4 or m.pose(name)[0][2] > 0.012):
+            return None  # it lies flat on the table now, ready to be taken
     spot = free_spot(m, ((0.50, 0.60), (-0.32, 0.32)))
     hold = pick(m, name)
     carry_to(m, hold, [spot[0], spot[1], 0.0], hold[1] + hand_yaw(m), above=0.03)
@@ -633,7 +690,7 @@ def to_table(m, name):
     # Taken while it leaned on something, it can roll out of the fingers on the way and land on its side. Put into
     # the tray like that it jams there (seen twice), so say so instead.
     if lean(m.pose(name)) > 45:
-        return "the %s now lies on its side on the table: no program here can right it" % name
+        return right_body(m)
 
 
 def tug_wing(m):
@@ -687,6 +744,7 @@ PROGRAMS = {
     "tail_drill": drill_back, "wing_drill": drill_back,
 }
 REPAIRS = {"approach": approach, "put_down": lambda m, thing="": put_down(m), "put_back": put_back, "clear": clear,
+           "right_body": lambda m, thing="": right_body(m),
            "stand_drill": lambda m, thing="": stand_drill(m),
            "take_off_wing": lambda m, thing="": take_off_wing(m), "tug_wing": lambda m, thing="": tug_wing(m)}
 
