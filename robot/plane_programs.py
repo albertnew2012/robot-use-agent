@@ -544,10 +544,17 @@ def to_table(m, name):
     the table, where it lies flat and can be taken properly."""
     if name == "top_wing":
         return take_off_wing(m)
+    if lean(m.pose(name)) > 45:
+        return "the %s lies on its side: no program here can right it" % name
     spot = free_spot(m, ((0.50, 0.60), (-0.32, 0.32)))
     hold = pick(m, name)
     carry_to(m, hold, [spot[0], spot[1], 0.0], hold[1] + hand_yaw(m), above=0.03)
     let_go(m)
+    m.wait(0.5)
+    # Taken while it leaned on something, it can roll out of the fingers on the way and land on its side. Put into
+    # the tray like that it jams there (seen twice), so say so instead.
+    if lean(m.pose(name)) > 45:
+        return "the %s now lies on its side on the table: no program here can right it" % name
 
 
 def tug_wing(m):
