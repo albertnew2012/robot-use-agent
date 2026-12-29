@@ -10,7 +10,8 @@ started with the arguments of the run in runs/H1-g-t0-e17.mp4:
                                              |-> cuRobo server, port 8030
 
 What it does:
-  1. starts the three servers on the right unless they already run (study/full_pipeline/helpers.sh start).
+  1. starts the three servers on the right and the live view unless they already run
+     (study/full_pipeline/helpers.sh start). The live view is a web page with the cameras: http://127.0.0.1:8910
   2. calls robot_server.main(): builds the scene, then waits for tool calls on port 8900 until you stop it.
      Nothing moves before the agent (03c) calls a tool.
 
@@ -25,6 +26,8 @@ import pathlib
 import socket
 import subprocess
 import sys
+import threading
+import time
 
 os.environ.pop("CUDA_VISIBLE_DEVICES", None)  # robosuite's EGL code cannot parse GPU UUIDs
 # The simulator's libraries import matplotlib. A debugger that pauses then asks matplotlib for its window backend,
@@ -43,12 +46,27 @@ ARGS = [
     "--port", PORT,
 ]
 
+VIEW = "live view: http://127.0.0.1:8910  (in VS Code: Ctrl+Shift+P, Simple Browser: Show)"
+
+
+def say_view_again():
+    """The address once more as the last line, below the warnings the simulator prints while the scene is built."""
+    while True:
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", int(PORT))) == 0:  # the robot server answers: its own last line is out
+                break
+        time.sleep(1)
+    time.sleep(0.5)
+    print(VIEW, flush=True)
+
 
 def main():
     with socket.socket() as s:  # better to find out now than after the scene is built
         if s.connect_ex(("127.0.0.1", int(PORT))) == 0:
             raise SystemExit("port %s is taken: another robot server is running. Stop it first." % PORT)
     subprocess.run(["study/full_pipeline/helpers.sh", "start"], check=True)
+    print(VIEW, flush=True)
+    threading.Thread(target=say_view_again, daemon=True).start()
 
     import robot_server
 

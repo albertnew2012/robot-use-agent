@@ -8,6 +8,7 @@ agent_proxy.py on port 11500, which tidies it and hands it to Ollama (Qwen 3.8) 
 So this is the place to see exactly what the model is given and what it answers. Breakpoints: see README.md.
 
 Optional. If it does not run, ./run_agent_qwen.sh starts the proxy itself, without a debugger.
+As in 03c, the model's thinking is switched off (THINK_CHARS=9000 for the usual behaviour).
 A proxy left over from an earlier run holds the port; it is stopped here first.
 
 In VS Code: Run and Debug, "03b - full pipeline - agent proxy". It stops on line 1 (press F5).
@@ -40,6 +41,7 @@ def main():
         os.kill(pid, signal.SIGTERM)
         while holder(PORT):
             time.sleep(0.2)
+    os.environ.setdefault("THINK_CHARS", "0")  # read by agent_proxy.py when it starts
     sys.argv = ["agent_proxy.py", str(PORT)]
     runpy.run_path(str(ROOT / "agent_proxy.py"), run_name="__main__")  # serves until you stop it
 

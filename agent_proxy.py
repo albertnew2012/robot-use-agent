@@ -4,7 +4,9 @@ Claude Code sends the same earlier message once as a list of parts and once as p
 token budget. A local model then finds a difference near the start and reads the whole conversation again at every
 step: 20 to 30 seconds for each call late in a run.
 It also ends endless thinking: after THINK characters without an answer the model is asked again, with the end of its
-own thoughts and thinking switched off, to say what it does next. It wakes Ollama up when that no longer answers.
+own thoughts and thinking switched off, to say what it does next. THINK_CHARS=... sets another limit than 9000:
+a lower one shortens the pauses between an agent's steps, 0 switches thinking off altogether.
+It wakes Ollama up when that no longer answers.
 And it leaves out all but the newest camera pictures and shortens the older answers of tools, so that a long run
 does not outgrow the model.
 Standard library only.
@@ -13,6 +15,7 @@ Standard library only.
 """
 import http.server
 import json
+import os
 import socketserver
 import sys
 import time
@@ -20,7 +23,8 @@ import urllib.error
 import urllib.request
 
 OLLAMA = "http://localhost:11434"
-THINK = 9000  # characters, about 40 seconds
+THINK = int(os.environ.get("THINK_CHARS", 9000))  # characters of thinking before the model has to decide: 9000 are
+# about 40 seconds, 1500 about 5. 0: no thinking at all
 SILENCE = 120  # seconds without a word before the model is loaded anew
 KEEP, STEP = 6, 6  # pictures: the newest 6 to 11 stay in the conversation
 FULL, CUT = 16, 300  # tool answers: the newest 16 to 21 stay whole, older ones keep their first 300 characters
@@ -155,7 +159,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             delta = e.get("delta") or {}
             thoughts += delta.get("thinking") or ""
             answering |= (e.get("content_block") or {}).get("type") in ("text", "tool_use")
-            if len(thoughts) > THINK and not answering:
+            if THINK and len(thoughts) > THINK and not answering:
                 break
         else:
             return
@@ -180,6 +184,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data, body = self.rfile.read(int(self.headers.get("Content-Length", 0))), {}
         try:
             body = tidy(json.loads(data))
+            if not THINK and body.get("messages"):
+                body["thinking"] = {"type": "disabled"}
             data = json.dumps(body).encode()
         except ValueError:
             pass
@@ -220,5 +226,5 @@ class Server(socketserver.ThreadingTCPServer):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 11500
-    print("agent proxy on http://127.0.0.1:%d" % port, flush=True)
+    print("agent proxy on http://127.0.0.1:%d, thinking: %s" % (port, "cut after %d characters" % THINK if THINK else "off"), flush=True)
     Server(("127.0.0.1", port), Handler).serve_forever()

@@ -15,6 +15,8 @@ What it does:
   1. waits until the robot server (03a) answers, and checks that Ollama has the model.
   2. starts the agent. Under the debugger it gets hours instead of 10 minutes, tool calls may take as long as you
      sit on a breakpoint, and the MCP server is started through 03d so that a debugger can get in.
+     The model's thinking before each step is switched off, which shortens the pauses between the steps to a
+     few seconds (THINK_CHARS=9000 for the usual behaviour: up to 40 seconds of thinking a step).
   3. prints every step, and keeps the lines in runs/debug-agent-<time>.jsonl.
   4. when the agent ends: asks the simulator whether the task is solved, and makes the video.
 
@@ -40,6 +42,11 @@ MODEL = os.environ.get("MODEL", "qwen3.8-agent:latest")  # the same default as .
 PROMPT = "Do the task."  # what the agent is told; the task itself it reads with its get_task tool
 LIMIT = 4 * 3600 if DEBUG else 600  # seconds the agent may run: a normal run is cut off after 10 minutes
 MCP_DEBUG_PORT = 5679  # where VS Code's "03d" configuration waits for the MCP server
+# Characters the model may think before each step, read by agent_proxy.py. The arm stands still while it thinks.
+# 0: no thinking, it says one line and acts. 9000 (the proxy's own limit): up to 40 seconds a step. A low limit
+# such as 1500 is not reliable: after a cut the model is asked again, and Ollama failed that once in three tries.
+THINK_CHARS = os.environ.get("THINK_CHARS", "0")
+PROXY_PORT = 11500
 
 
 def short(value, n=400):
@@ -77,8 +84,23 @@ def check_model():
         raise SystemExit("Ollama has no model %s; it has: %s" % (MODEL, ", ".join(names)))
 
 
+def fresh_proxy(port=PROXY_PORT):
+    """Stops a proxy left by an earlier run, which keeps the thinking limit it was started with; run_agent_qwen.sh
+    then starts one with ours. A proxy under the debugger (03b) has its own setting and stays."""
+    out = subprocess.run(["ss", "-ltnpH", "sport = :%d" % port], capture_output=True, text=True).stdout
+    if "pid=" not in out:
+        return
+    pid = int(out.split("pid=")[1].split(",")[0])
+    command = pathlib.Path("/proc/%d/cmdline" % pid).read_bytes().replace(b"\0", b" ").decode()
+    if "agent_proxy.py" in command and "03b_agent_proxy" not in command and "debugpy" not in command:
+        print("stopping the proxy of an earlier run (pid %d); a new one starts with THINK_CHARS=%s" % (pid, THINK_CHARS), flush=True)
+        os.kill(pid, signal.SIGTERM)
+        while subprocess.run(["ss", "-ltnH", "sport = :%d" % port], capture_output=True, text=True).stdout.strip():
+            time.sleep(0.2)
+
+
 def start_agent(log_path):
-    env = dict(os.environ, ROBOT_URL=ROBOT, LIMIT=str(LIMIT))
+    env = dict(os.environ, ROBOT_URL=ROBOT, LIMIT=str(LIMIT), THINK_CHARS=THINK_CHARS)
     if DEBUG:
         hours = str(LIMIT * 1000)  # milliseconds
         env.update(
@@ -129,6 +151,7 @@ def show(event):
 def main():
     wait_for_robot()
     check_model()
+    fresh_proxy()
     log_path = pathlib.Path("runs") / ("debug-agent-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S"))
     start = time.time()
     agent = start_agent(log_path)
@@ -141,6 +164,8 @@ def main():
                 event = json.loads(line)
             except ValueError:
                 continue
+            if event.get("type") == "tool_progress" or event.get("subtype") == "thinking_tokens":
+                continue  # Claude Code's notes that a tool or the model is still busy: they carry nothing to show
             show(event)
     code = agent.wait()
     print("agent ended after %d s, exit code %d (124 = out of time)" % (time.time() - start, code), flush=True)

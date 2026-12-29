@@ -3,7 +3,7 @@
 The aim was to rebuild, small, the agent demo on NVIDIA's GR00T 2 page (`agentic_assembly_plane.mp4`): a language
 model watches a learned policy assemble a toy airplane, stops it when it goes wrong, repairs the scene with
 programs and hands back. Everything runs on this desktop (two RTX 3090). Details, numbers and commands are in
-[PLANE.md](PLANE.md); the earlier work on LIBERO is in [README.md](README.md).
+[PLANE.md](PLANE.md); the earlier work on LIBERO is in [README.md](README.md) and [LIBERO.md](LIBERO.md).
 
 ## What was built
 

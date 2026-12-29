@@ -19,6 +19,8 @@ starts the policy (GR00T N1.7), watches it fail, and repairs with its tools and 
                                            |-- SAM 3 server, port 8020                  helper
                                            |-- cuRobo server, port 8030                 helper
 
+    live view, port 8910 (live_view.py)    reads the pictures 03a saves             helper
+
 | Debug configuration | Process | Stops where |
 |---|---|---|
 | `03a - full pipeline - robot server (simulator, policy client, programs)` | [03a_robot_server.py](03a_robot_server.py): starts the helpers, then `robot/robot_server.py` | line 1, then your breakpoints |
@@ -27,7 +29,7 @@ starts the policy (GR00T N1.7), watches it fail, and repairs with its tools and 
 | `03d - full pipeline - MCP server (waits for Claude Code to start it)` | [03d_mcp_server.py](03d_mcp_server.py): `mcp_server.py`, started by Claude Code | once when Claude Code starts it, then your breakpoints |
 
 Claude Code and Ollama are not Python and cannot be stepped through. What goes into the model and what comes out
-is visible in 03b; what Claude Code makes of it, step by step, in 03c. The three helpers are not debugged.
+is visible in 03b; what Claude Code makes of it, step by step, in 03c. The helpers are not debugged.
 
 ## Use it
 
@@ -35,7 +37,8 @@ is visible in 03b; what Claude Code makes of it, step by step, in 03c. The three
    click a session there to make F5, F10 and F11 act on it.
 2. 03a, 03b and 03c each stop on their line 1: press F5 in each.
 3. 03a starts the helpers (47 seconds the first time, 1 second when they already run), builds the scene and
-   prints `robot server on http://127.0.0.1:8900`. 03c waits for that line, then starts the agent.
+   prints `robot server on http://127.0.0.1:8900`, then the address of the live view as its last line. 03c
+   waits for the robot server, then starts the agent.
 4. Claude Code starts the MCP server. The 03d session stops once, in [03d_mcp_server.py](03d_mcp_server.py):
    press F5. Claude Code waits for it.
 5. The run goes. 03c's terminal shows every step: `thinks`, `SAYS`, `CALL`, `got`. At the end it prints the
@@ -47,14 +50,46 @@ Shift+F5 on the compound stops all four. The helpers stay up: `./study/full_pipe
 Without a debugger, `./study/full_pipeline/run.sh` runs the same thing through, with the usual 10 minutes for the
 agent.
 
+## Live view
+
+The simulator has no window: LIBERO renders its cameras off screen. To watch a run while it goes, open
+`http://127.0.0.1:8910`. In VS Code: Ctrl+Shift+P, `Simple Browser: Show`, and give it that address; the view
+then sits in an editor tab next to the debugger. It is laid out like the videos (`runs/H1-g-t0-e17.mp4`):
+
+| Where | What |
+|---|---|
+| left | the table camera, about ten pictures a second while the arm moves |
+| above it | the run's folder, and how the time so far divides into policy, programs and thinking |
+| below it | `ROBOT MOVING`, `THINKING`, `WAITING FOR THE AGENT` or `RUN ENDED`, and the simulated time |
+| right, top | the agent's last words |
+| right, middle | its last four tool calls: the policy green, `stop_wam` red, programs and moves amber, looking blue |
+| under the calls | an alert the robot server raised (`MISSED`, `DROPPED`, ...), until the agent acts on it |
+| right, bottom | the wrist camera while the arm moves; otherwise the picture the agent was last shown |
+
+- [live_view.py](live_view.py) only reads files in `runs/`: the pictures and `events.jsonl` the robot server
+  writes into its run folder, and the agent's lines (`debug-agent-<time>.jsonl`, written by 03c). It never asks
+  the simulator for anything, so it cannot disturb a run or hang at a breakpoint.
+- Pictures are saved only while the arm moves. The view stands still when the arm does, and after 03a has
+  started it says "no picture yet" until the agent's first motion.
+- At a breakpoint in 03a the view stays on the last picture and says `THINKING`; it cannot tell a pause from a
+  thought. It goes on when you continue.
+- It shows the run folder in `runs/` that was written to last: a robot server that has just started, or the one
+  that moved last, on whichever port. After a run has ended, its last state stays.
+- An alert appears the moment the robot server notes it, which is before the agent has been told.
+- 03c started again is a new agent on the same robot server. The words, the calls and the three shares start
+  anew with it. The simulated time and the scene do not: 03c does not reset the simulator, so the new agent
+  finds the table as the last one left it. A fresh scene needs 03a started again.
+- The pictures are 256 x 256, as the policy sees them.
+
 ## Where to put breakpoints
 
 | What you want to see | Where | Session |
 |---|---|---|
-| Every step of the agent's loop, the whole message in `event` | `show`, [03c_agent.py:101](03c_agent.py#L101) | 03c |
-| What the model is sent: `body["messages"]`, `body["tools"]` | `do_POST`, [agent_proxy.py:188](../../agent_proxy.py#L188) | 03b |
-| What the proxy changed in the request | `tidy`, [agent_proxy.py:92](../../agent_proxy.py#L92) | 03b |
-| The model's answer coming back | `relay`, [agent_proxy.py:149](../../agent_proxy.py#L149) | 03b |
+| Every step of the agent's loop, the whole message in `event` | `show`, [03c_agent.py:127](03c_agent.py#L127) | 03c |
+| What the model is sent: `body["messages"]`, `body["tools"]` | `do_POST`, [agent_proxy.py:194](../../agent_proxy.py#L194) | 03b |
+| What the proxy changed in the request | `tidy`, [agent_proxy.py:97](../../agent_proxy.py#L97) | 03b |
+| The model's answer coming back | `relay`, [agent_proxy.py:155](../../agent_proxy.py#L155) | 03b |
+| Only what a tool answered, e.g. the task after `get_task`: `parts` | `show`, [03c_agent.py:141](03c_agent.py#L141) | 03c |
 | A tool call leaving the agent: `method`, `args` | `call`, [mcp_server.py:17](../../mcp_server.py#L17) | 03d |
 | One tool as the agent sees it, e.g. `cap_pick_and_place` | [mcp_server.py:158](../../mcp_server.py#L158) | 03d |
 | A tool call arriving at the robot | `do_POST`, [robot_server.py:742](../../robot/robot_server.py#L742) | 03a |
@@ -70,6 +105,11 @@ agent.
 - **What a pause freezes.** A breakpoint in 03a freezes the simulator and the robot; the agent simply waits for
   its tool call. A breakpoint in 03d or 03b holds one tool call or one model call. A breakpoint in 03c stops only
   the printing: the agent goes on until its output pipe is full.
+- **The model does not think before a step.** After every tool call the arm stands still until the model has
+  decided the next one. With its usual thinking that took 10 to 40 seconds a step; 03b and 03c switch it off
+  (`THINK_CHARS=0`, read by `agent_proxy.py`), which leaves a few seconds. It may decide worse for it:
+  `THINK_CHARS=9000` in front of the command brings the thinking back. 03c stops a proxy left by an earlier
+  run, so that the setting takes effect.
 - **Limits are raised under the debugger.** The agent gets 4 hours instead of 10 minutes, and a tool call, a
   model call and the start of the MCP server may take as long. Motions are limited by simulated steps, not by the
   clock. Without the debugger nothing is changed.

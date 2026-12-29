@@ -93,7 +93,7 @@ The agent. It lost no layout here, but:
 - It follows the advice it was given ("after two failures at one step, use the program"). When it did something
   of its own, it was small: opening the gripper to let a held wing settle (layout 5117; the wing landed askew and
   it then took it off and started the step again).
-- All agent runs before 15:22 on Dec 24 (the LIBERO runs in the README and the trial runs on the airplane) had a
+- All agent runs before 15:22 on Dec 24 (the LIBERO runs in [LIBERO.md](LIBERO.md) and the trial runs on the airplane) had a
   stray line in the agent's instructions: Claude Code, used as the harness, had added a note from its own memory
   of this repo ("10 min cap, one run first, do not make Albert wait"). The launcher now switches that off
   (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), and the twenty runs above were made without it.
