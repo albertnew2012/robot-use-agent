@@ -63,6 +63,11 @@ Or, instead of Claude, a local model through Ollama, stopped after 10 minutes:
     python3 read_agent_log.py runs/agent-NAME.jsonl                                 # what it said and did
     .venv/bin/python make_run_video.py runs/agent-NAME.jsonl runs/ROBOT_RUN_FOLDER runs/agent-NAME.mp4
 
+`qwen3.8-agent` is `qwen3.8:latest` with its reading window capped at 65536 tokens. The cap keeps the model on the
+GPUs. Ollama's default window is 262144 tokens on this PC; with it the model needs 37 GB instead of 21, so next to
+the other servers 30 % of it runs on the CPU, and it writes 17.8 instead of 98.5 tokens per second (measured on
+28 December 2026).
+
 ### Finding objects with cameras instead of the simulator
 
 By default the tools know exact object positions from the simulator. With `--cameras` they do not: SAM 3 outlines things
@@ -70,12 +75,11 @@ in pictures from four fixed depth cameras, and `robot/camera_world.py` turns tha
 agent asks for things by their looks (`look_for`), sees names drawn on the picture, and decides which is which.
 
     # once: weights need access to huggingface.co/facebook/sam3, code is expected in ~/Desktop/sam3
-    uv venv --python 3.12 .venv-sam3
-    uv pip install --python .venv-sam3/bin/python torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-    uv pip install --python .venv-sam3/bin/python timm "numpy<2" tqdm ftfy==6.1.1 regex iopath typing_extensions \
+    uv pip install --python .venv/bin/python torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+    uv pip install --python .venv/bin/python timm tqdm ftfy==6.1.1 regex iopath typing_extensions \
         huggingface_hub einops pycocotools opencv-python-headless pillow psutil decord
 
-    CUDA_VISIBLE_DEVICES=1 .venv-sam3/bin/python robot/sam3_server.py       # terminal 0, port 8020
+    CUDA_VISIBLE_DEVICES=1 .venv/bin/python robot/sam3_server.py            # terminal 0, port 8020
     ./run_libero.sh --case ketchup --cameras
     SIM_ARGS=--cameras ./run_case.sh ketchup                                # or the whole run with Qwen
 
@@ -94,12 +98,14 @@ release are always straight.
 
     # once
     git clone https://github.com/NVlabs/curobo third_party/curobo && git -C third_party/curobo checkout 6ff3042
-    uv venv --python 3.12 .venv-curobo
-    uv pip install --python .venv-curobo/bin/python torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
-    uv pip install --python .venv-curobo/bin/python -e "third_party/curobo[cu12]"
+    uv pip install --python .venv/bin/python -e "third_party/curobo[cu12]"       # torch as for SAM 3 above
 
-    CUDA_VISIBLE_DEVICES=1 .venv-curobo/bin/python robot/curobo_server.py   # port 8030
+    CUDA_VISIBLE_DEVICES=1 .venv/bin/python robot/curobo_server.py          # port 8030
     ./run_libero.sh --case ketchup --cameras --curobo
+
+SAM 3 and cuRobo run in the repo's `.venv`, next to the MCP server; until 28 December 2026 each had an environment
+of its own. The SAM 3 repo asks for numpy below 2 and cuRobo's packages need numpy 2. With numpy 2.5.5 SAM 3 gives
+the same outlines, pixel for pixel, as with numpy 1.26.4 (63 outlines from four cameras), and cuRobo the same paths.
 
 ### GR00T N1.7 instead of pi0.5
 
@@ -135,29 +141,29 @@ not solve any of them within 45 to 50 simulated seconds.
 
     ./run_case.sh ketchup           # fresh simulator, Qwen as the agent, score, video in runs/
 
-| Case | Task | What pi0.5 does alone |
-|---|---|---|
-| `ketchup` | ketchup in the basket | drops it on the way, then keeps missing it |
-| `ramekin` | bowl on the ramekin to the plate | brings the ramekin along, which then takes up the plate |
-| `moka` | both moka pots on the stove | sets one about 2 cm off the burner; the arm ends up stretched and stuck |
-| `book` | book in the back compartment | freezes with the book above the compartment |
-| `drawer` | open the middle drawer | pulls out the bottom drawer |
-| `words-drawer`, `words-plate`, `words-bowl-cabinet` | the instruction in other words | stalls, or moves the wrong thing |
+| Case                                                      | Task                             | What pi0.5 does alone                                                   |
+| --------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------- |
+| `ketchup`                                               | ketchup in the basket            | drops it on the way, then keeps missing it                              |
+| `ramekin`                                               | bowl on the ramekin to the plate | brings the ramekin along, which then takes up the plate                 |
+| `moka`                                                  | both moka pots on the stove      | sets one about 2 cm off the burner; the arm ends up stretched and stuck |
+| `book`                                                  | book in the back compartment     | freezes with the book above the compartment                             |
+| `drawer`                                                | open the middle drawer           | pulls out the bottom drawer                                             |
+| `words-drawer`, `words-plate`, `words-bowl-cabinet` | the instruction in other words   | stalls, or moves the wrong thing                                        |
 
 They repeat only with the policy at `--noise-scale 0`. The first five were used to develop the tools and the guide;
 the last three were not looked at until both were frozen.
 
 ### Results with Qwen 3.8 as the agent (22 December 2026, at most 10 minutes per run)
 
-| Case | Solved | Who finished in the solved runs |
-|---|---|---|
-| `ketchup` | 2 of 2 | pi0.5 both times |
-| `ramekin` | 3 of 3 | pi0.5 twice, a program once |
-| `moka` | 2 of 3 | pi0.5 once, a program once |
-| `book` | 2 of 3 | a program both times |
-| `drawer` | 2 of 3 | a program both times |
-| `words-drawer`, `words-bowl-cabinet` | 1 of 1 each | pi0.5 both times |
-| `words-plate` | 0 of 1 | not solved, but the agent said it was |
+| Case                                     | Solved      | Who finished in the solved runs       |
+| ---------------------------------------- | ----------- | ------------------------------------- |
+| `ketchup`                              | 2 of 2      | pi0.5 both times                      |
+| `ramekin`                              | 3 of 3      | pi0.5 twice, a program once           |
+| `moka`                                 | 2 of 3      | pi0.5 once, a program once            |
+| `book`                                 | 2 of 3      | a program both times                  |
+| `drawer`                               | 2 of 3      | a program both times                  |
+| `words-drawer`, `words-bowl-cabinet` | 1 of 1 each | pi0.5 both times                      |
+| `words-plate`                          | 0 of 1      | not solved, but the agent said it was |
 
 The first run of each of the first five cases came before the last fixes to the drawer programs. Known weak spots:
 
@@ -173,11 +179,11 @@ The first run of each of the first five cases came before the last fixes to the 
 Now without the simulator's positions: SAM 3 finds the objects, cuRobo plans the long moves, Qwen 3.8 is the agent.
 One run per case, at most 10 minutes. The code was frozen before these runs (tags `frozen-1`, `frozen-2`).
 
-| Cases | Policy alone | With the agent | By LIBERO's rule | Said "done" wrongly | Median time when solved |
-|---|---|---|---|---|---|
-| 20 failures of GR00T N1.7, long tasks | 0 of 20 | 6 of 20 | 9 of 20 | 6 | 348 s |
-| 16 failures of pi0.5, all kinds | 0 of 16 | 7 of 16 | 9 of 16 | 4 | 205 s |
-| 12 cases that pi0.5 solves alone | 12 of 12 | 11 of 12 | 12 of 12 | 1 | 90 s |
+| Cases                                 | Policy alone | With the agent | By LIBERO's rule | Said "done" wrongly | Median time when solved |
+| ------------------------------------- | ------------ | -------------- | ---------------- | ------------------- | ----------------------- |
+| 20 failures of GR00T N1.7, long tasks | 0 of 20      | 6 of 20        | 9 of 20          | 6                   | 348 s                   |
+| 16 failures of pi0.5, all kinds       | 0 of 16      | 7 of 16        | 9 of 16          | 4                   | 205 s                   |
+| 12 cases that pi0.5 solves alone      | 12 of 12     | 11 of 12       | 12 of 12         | 1                   | 90 s                    |
 
 "With the agent" asks that the goal still holds at the end of the run. LIBERO itself stops at the first moment the goal
 is met, and "policy alone" was scored that way, so "LIBERO's rule" is the fair comparison. GR00T alone solves 177 of 200
@@ -185,16 +191,16 @@ episodes of the ten long tasks; three of its 23 failures were used to improve th
 
 How the 11 wrong "done" came about:
 
-| Why | Runs |
-|---|---|
-| on the right plate, but more than 3 cm from its middle, which LIBERO does not accept | `H1-g-t4-e14`, `P1-10-t4-e13` |
-| still in the gripper, or the hand still on it | `H1-g-t4-e7`, `P1-object-t0-e47`, `P1-spatial-t1-e48` |
-| lying on the edge of the plate | `P1-spatial-t3-e40` |
-| took the ketchup for tomato sauce | `H1-g-t0-e18` |
-| "right of the plate" taken from the robot's side instead of the picture's | `H1-g-t6-e3` |
-| `check_scene` still listed things as on the stove that no camera saw any more | `H1-g-t8-e5` |
-| book in the caddy, but the simulator does not confirm the compartment | `H1-g-t5-e15` |
-| plate pushed past the goal, which had been met on the way | `E1-easy-goal-t5-e48` |
+| Why                                                                                  | Runs                                                        |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| on the right plate, but more than 3 cm from its middle, which LIBERO does not accept | `H1-g-t4-e14`, `P1-10-t4-e13`                           |
+| still in the gripper, or the hand still on it                                        | `H1-g-t4-e7`, `P1-object-t0-e47`, `P1-spatial-t1-e48` |
+| lying on the edge of the plate                                                       | `P1-spatial-t3-e40`                                       |
+| took the ketchup for tomato sauce                                                    | `H1-g-t0-e18`                                             |
+| "right of the plate" taken from the robot's side instead of the picture's            | `H1-g-t6-e3`                                              |
+| `check_scene` still listed things as on the stove that no camera saw any more      | `H1-g-t8-e5`                                              |
+| book in the caddy, but the simulator does not confirm the compartment                | `H1-g-t5-e15`                                             |
+| plate pushed past the goal, which had been met on the way                            | `E1-easy-goal-t5-e48`                                     |
 
 What to keep in mind when reading these numbers:
 
@@ -215,13 +221,13 @@ shows that the rule works, not how often. The "3 cm" in the guide is LIBERO's ow
 
 ## Tools the agent has
 
-| Kind | Tools |
-|---|---|
-| Policy | `wam_act`, `watch`, `stop_wam` |
-| Observe | `get_task`, `get_image`, `look_for`, `mark_place`, `view_from_above`, `check_scene`, `localize_object`, `get_robot_state` |
-| Repair programs | `cap_set_aside`, `cap_pick_and_place`, `cap_open_drawer`, `cap_close_drawer`, `move_home`, `approach_object` |
-| Its own programs | `run_program`, `saved_programs`, `run_saved_program` |
-| Single moves | `move_to_pose`, `move_to_joints`, `set_gripper` |
+| Kind             | Tools                                                                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Policy           | `wam_act`, `watch`, `stop_wam`                                                                                                      |
+| Observe          | `get_task`, `get_image`, `look_for`, `mark_place`, `view_from_above`, `check_scene`, `localize_object`, `get_robot_state` |
+| Repair programs  | `cap_set_aside`, `cap_pick_and_place`, `cap_open_drawer`, `cap_close_drawer`, `move_home`, `approach_object`                  |
+| Its own programs | `run_program`, `saved_programs`, `run_saved_program`                                                                                |
+| Single moves     | `move_to_pose`, `move_to_joints`, `set_gripper`                                                                                     |
 
 - The programs are in `robot/cap_programs.py`. They stay locked until the policy has had a try.
 - What works best after a failure is to restore the start: `cap_set_aside` puts the object back where it stood and
@@ -234,15 +240,15 @@ shows that the rule works, not how often. The "3 cm" in the guide is LIBERO's ow
 
 ## What matches GR00T 2 and what does not
 
-| Here | In the GR00T 2 description |
-|---|---|
-| `wam_act`, `watch`, `stop_wam` | policy runs while the agent monitors and can stop it |
-| agent repairs the scene, then hands back | the same |
-| repair programs written by hand, plus ones the agent writes and saves | skills learned with ASPIRE |
-| SAM 3 on four depth cameras (`--cameras`) | SAM3 perception |
-| cuRobo for the long moves (`--curobo`), straight lines for the last centimetres | cuRobo motion planning |
-| pi0.5 or GR00T N1.7 (action models) | GR00T 2 world action model |
-| one arm, LIBERO simulator | two arms, real robot |
+| Here                                                                              | In the GR00T 2 description                           |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `wam_act`, `watch`, `stop_wam`                                              | policy runs while the agent monitors and can stop it |
+| agent repairs the scene, then hands back                                          | the same                                             |
+| repair programs written by hand, plus ones the agent writes and saves             | skills learned with ASPIRE                           |
+| SAM 3 on four depth cameras (`--cameras`)                                       | SAM3 perception                                      |
+| cuRobo for the long moves (`--curobo`), straight lines for the last centimetres | cuRobo motion planning                               |
+| pi0.5 or GR00T N1.7 (action models)                                               | GR00T 2 world action model                           |
+| one arm, LIBERO simulator                                                         | two arms, real robot                                 |
 
 `watch` is an addition of this design: an LLM cannot stare at a video stream, so it waits for
 an event (stall, empty gripper, timeout) or a few seconds, then looks.

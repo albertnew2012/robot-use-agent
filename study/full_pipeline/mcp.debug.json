@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "robot": { "command": "../.venv/bin/python", "args": ["../study/full_pipeline/03d_mcp_server.py"] }
+  }
+}

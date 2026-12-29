@@ -1,0 +1,196 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "01a - lying can - capture two looks (simulator)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/lying_can/01a_capture.py",
+            "python": "/home/albert/Desktop/openpi-pytorch/examples/libero/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "01-lying-can",
+                "order": 1
+            },
+            "env": {
+                "LIBERO_CONFIG_PATH": "/home/albert/Desktop/openpi-pytorch/examples/libero/.libero",
+                "PYTHONPATH": "/home/albert/Desktop/openpi-pytorch/third_party/libero",
+                "MUJOCO_GL": "egl",
+                "MUJOCO_EGL_DEVICE_ID": "1",
+                "MPLBACKEND": "Agg"
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "01b - lying can - outlines from SAM 3",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/lying_can/01b_outline.py",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "01-lying-can",
+                "order": 2
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "01c - lying can - outlines and depth to 3D points",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/lying_can/01c_points.py",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "01-lying-can",
+                "order": 3
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "01d - lying can - fit the rotation, read the lean",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/lying_can/01d_lean.py",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "01-lying-can",
+                "order": 4
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "02a - pick and place - stop at cap_pick_and_place",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/pick_and_place/02a_pick_and_place.py",
+            "python": "/home/albert/Desktop/openpi-pytorch/examples/libero/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "02-pick-and-place",
+                "order": 1
+            },
+            "env": {
+                "LIBERO_CONFIG_PATH": "/home/albert/Desktop/openpi-pytorch/examples/libero/.libero",
+                "PYTHONPATH": "/home/albert/Desktop/openpi-pytorch/third_party/libero",
+                "MUJOCO_GL": "egl",
+                "MUJOCO_EGL_DEVICE_ID": "1",
+                "MPLBACKEND": "Agg",
+                "PYDEVD_UNBLOCK_THREADS_TIMEOUT": "2"
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "03a - full pipeline - robot server (simulator, policy client, programs)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/full_pipeline/03a_robot_server.py",
+            "python": "/home/albert/Desktop/openpi-pytorch/examples/libero/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "03-full-pipeline",
+                "order": 1
+            },
+            "env": {
+                "LIBERO_CONFIG_PATH": "/home/albert/Desktop/openpi-pytorch/examples/libero/.libero",
+                "PYTHONPATH": "/home/albert/Desktop/openpi-pytorch/third_party/libero",
+                "MUJOCO_GL": "egl",
+                "MUJOCO_EGL_DEVICE_ID": "1",
+                "MPLBACKEND": "Agg",
+                "PYDEVD_UNBLOCK_THREADS_TIMEOUT": "2"
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "03b - full pipeline - agent proxy (what the model is sent)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/full_pipeline/03b_agent_proxy.py",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "03-full-pipeline",
+                "order": 2
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "03c - full pipeline - agent (Claude Code with Qwen, every step)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/study/full_pipeline/03c_agent.py",
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "03-full-pipeline",
+                "order": 3
+            },
+            "guiEventLoop": "none",
+            "subProcess": false
+        },
+        {
+            "name": "03d - full pipeline - MCP server (waits for Claude Code to start it)",
+            "type": "debugpy",
+            "request": "attach",
+            "listen": {
+                "host": "127.0.0.1",
+                "port": 5679
+            },
+            "justMyCode": true,
+            "stopOnEntry": true,
+            "presentation": {
+                "group": "03-full-pipeline",
+                "order": 4
+            },
+            "subProcess": false
+        }
+    ],
+    "compounds": [
+        {
+            "name": "03 - full pipeline - all four together",
+            "configurations": [
+                "03a - full pipeline - robot server (simulator, policy client, programs)",
+                "03b - full pipeline - agent proxy (what the model is sent)",
+                "03d - full pipeline - MCP server (waits for Claude Code to start it)",
+                "03c - full pipeline - agent (Claude Code with Qwen, every step)"
+            ],
+            "stopAll": true,
+            "presentation": {
+                "group": "03-full-pipeline",
+                "order": 0
+            }
+        }
+    ]
+}

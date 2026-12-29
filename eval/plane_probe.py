@@ -258,7 +258,7 @@ if __name__ == "__main__":
     ap.add_argument("--url", default="http://127.0.0.1:8930")
     ap.add_argument("--out", default="data/plane_probe2")
     ap.add_argument("--when", default="paused", choices=["paused", "goal"], help="make: which moment after a try is pictured")
-    ap.add_argument("--model", default="qwen3.8-agent")
+    ap.add_argument("--model", default="qwen3.8-agent:latest")
     ap.add_argument("--ollama", default="http://localhost:11434")
     ap.add_argument("--think", default="false", help="false, low, medium: how much the model may think first")
     ap.add_argument("--cameras", default="", help="ask: show only these of a moment's pictures, e.g. agentview,birdview")

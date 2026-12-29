@@ -1,0 +1,7 @@
+{
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/robot",
+        "${workspaceFolder}/third_party/curobo",
+        "/home/albert/Desktop/sam3"
+    ]
+}

@@ -1,6 +1,6 @@
 """Finds named things in camera pictures with SAM 3. A small HTTP server next to the policy server.
 
-    .venv-sam3/bin/python robot/sam3_server.py            # needs the sam3 repo, by default ~/Desktop/sam3
+    .venv/bin/python robot/sam3_server.py                 # needs the sam3 repo, by default ~/Desktop/sam3
 
 POST {"image": <base64 PNG>, "prompts": ["ketchup bottle", ...]} returns, per prompt, the matches found, best first:
 {"ketchup bottle": [{"score": 0.93, "box": [x0, y0, x1, y1], "mask": <base64 1-bit PNG>}, ...]}

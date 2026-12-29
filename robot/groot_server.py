@@ -6,6 +6,8 @@ Runs with the Isaac-GR00T repo's own environment and code, unchanged:
 Observation: observation/image and observation/wrist_image (256 x 256, rotated as in training), observation/state
 (x, y, z, axis-angle, two fingers) and prompt. Answer: actions, one row per control step, in LIBERO's own convention.
 """
+# This file runs with Isaac-GR00T's own Python. The editor checks with another one, which lacks these packages:
+# pyright: reportMissingImports=false
 import argparse
 import os
 import sys

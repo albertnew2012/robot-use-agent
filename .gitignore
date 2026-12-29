@@ -2,8 +2,6 @@
 tmp/
 runs/
 __pycache__/
-.venv-sam3/
 third_party/
-.venv-curobo/
 data/
 checkpoints/

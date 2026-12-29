@@ -9,6 +9,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 ROBOT = os.environ.get("ROBOT_URL", "http://127.0.0.1:8900")
+WAIT = float(os.environ.get("ROBOT_TIMEOUT", 150))  # seconds for one call; longer when you sit on a breakpoint
 mcp = MCPServer("robot")
 
 
@@ -17,7 +18,7 @@ def call(method: str, **args) -> dict:
         ROBOT, json.dumps({"method": method, "args": args}).encode(), {"Content-Type": "application/json"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=150) as response:
+        with urllib.request.urlopen(request, timeout=WAIT) as response:
             return json.load(response)
     except urllib.error.HTTPError as e:
         raise ToolError(e.read().decode()) from e  # only a ToolError's text reaches the agent

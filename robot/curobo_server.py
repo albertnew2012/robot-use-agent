@@ -1,6 +1,6 @@
 """Plans collision-free arm motions with NVIDIA cuRobo. A small HTTP server, like the policy and SAM 3 servers.
 
-    .venv-curobo/bin/python robot/curobo_server.py          # port 8030
+    .venv/bin/python robot/curobo_server.py                 # port 8030
 
 Everything is in the frame of the robot's base, in metres and radians; quaternions are w, x, y, z.
 POST /plan  {"start": 7 joints, "goal": [x, y, z, qw, qx, qy, qz] of the hand link or 7 joints,

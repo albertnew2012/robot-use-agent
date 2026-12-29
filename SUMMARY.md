@@ -7,29 +7,29 @@ programs and hands back. Everything runs on this desktop (two RTX 3090). Details
 
 ## What was built
 
-| Part | What it is | Where |
-|---|---|---|
-| The task | a Franka arm, a toy airplane of five kinds of part, eight steps (body, screw, tighten, drill back, wing, screw, tighten, drill back) in Isaac Sim | [robot/plane_world.py](robot/plane_world.py), [robot/plane_parts.py](robot/plane_parts.py) |
-| Programs | each step, the repairs and a pull check, written as code over exact positions | [robot/plane_programs.py](robot/plane_programs.py) |
-| A small policy | 25 million weights, two cameras in, hand motion out, trained here on scripted demonstrations plus seven rounds in which programs took over where it failed | [robot/small_policy.py](robot/small_policy.py), [train/](train/) |
-| GR00T N1.7 | fine-tuned on the same recordings on one 24 GB card | [train/finetune_groot_24gb.py](train/finetune_groot_24gb.py) |
-| The agent | Qwen 3.8 on this machine (Ollama), run by Claude Code as the harness, 17 tools over MCP, a guide and a recovery skill | [mcp_plane.py](mcp_plane.py), [agent_plane/](agent_plane/) |
-| A measurement | the top camera's colours and depth turned into "where is each part, which steps hold", to stand in for the simulator's own description | [robot/plane_sight.py](robot/plane_sight.py) |
-| Tests | the policy alone, a fixed script, the agent; each of the agent's decisions held against the true scene; the model's eyes and the measurement on recorded moments | [eval/](eval/) |
+| Part           | What it is                                                                                                                                                       | Where                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The task       | a Franka arm, a toy airplane of five kinds of part, eight steps (body, screw, tighten, drill back, wing, screw, tighten, drill back) in Isaac Sim                | [robot/plane_world.py](robot/plane_world.py), [robot/plane_parts.py](robot/plane_parts.py) |
+| Programs       | each step, the repairs and a pull check, written as code over exact positions                                                                                    | [robot/plane_programs.py](robot/plane_programs.py)                                        |
+| A small policy | 25 million weights, two cameras in, hand motion out, trained here on scripted demonstrations plus seven rounds in which programs took over where it failed       | [robot/small_policy.py](robot/small_policy.py), [train/](train/)                           |
+| GR00T N1.7     | fine-tuned on the same recordings on one 24 GB card                                                                                                              | [train/finetune_groot_24gb.py](train/finetune_groot_24gb.py)                              |
+| The agent      | Qwen 3.8 on this machine (Ollama), run by Claude Code as the harness, 17 tools over MCP, a guide and a recovery skill                                            | [mcp_plane.py](mcp_plane.py), [agent_plane/](agent_plane/)                                 |
+| A measurement  | the top camera's colours and depth turned into "where is each part, which steps hold", to stand in for the simulator's own description                           | [robot/plane_sight.py](robot/plane_sight.py)                                              |
+| Tests          | the policy alone, a fixed script, the agent; each of the agent's decisions held against the true scene; the model's eyes and the measurement on recorded moments | [eval/](eval/)                                                                            |
 
 ## Results
 
 Twenty layouts none of it had seen, the small policy `small_v5`, unless a row says otherwise.
 
-| Who supervises the policy, and what it is told about the scene | Airplanes assembled | Said "done" wrongly | Median time |
-|---|---|---|---|
-| nobody | 4 of 20 | | |
-| a fixed script that reads the simulator | 20 of 20 | | |
-| **the agent, told the scene by the simulator** | **20 of 20** | 0 | 617 s |
-| the agent with pictures only (six layouts) | 6 of 6 | 0 | 1231 s |
-| the agent with the depth camera's measurement | 17 of 20 | 0 | 983 s |
-| **the agent with the measurement and the drill's own report, on 20 layouts nothing was tried on** | **18 of 20** | 0 | 560 s |
-| a fixed script with the same measurement and report, on those same 20 layouts (four rounds) | 19, 18, 20 and 19 of 20 | 0 | |
+| Who supervises the policy, and what it is told about the scene                                          | Airplanes assembled     | Said "done" wrongly | Median time |
+| ------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------- | ----------- |
+| nobody                                                                                                  | 4 of 20                 |                     |             |
+| a fixed script that reads the simulator                                                                 | 20 of 20                |                     |             |
+| **the agent, told the scene by the simulator**                                                    | **20 of 20**      | 0                   | 617 s       |
+| the agent with pictures only (six layouts)                                                              | 6 of 6                  | 0                   | 1231 s      |
+| the agent with the depth camera's measurement                                                           | 17 of 20                | 0                   | 983 s       |
+| **the agent with the measurement and the drill's own report, on 20 layouts nothing was tried on** | **18 of 20**      | 0                   | 560 s       |
+| a fixed script with the same measurement and report, on those same 20 layouts (four rounds)             | 19, 18, 20 and 19 of 20 | 0                   |             |
 
 Other numbers that matter:
 
