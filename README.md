@@ -56,15 +56,46 @@ Every connection has two arrows: what is asked, and what comes back. The four nu
 pipeline picture on the GR00T 2 page. Box 4 can also be the mock world (no GPU) or the toy airplane in Isaac Sim;
 the other boxes stay as they are.
 
-One run goes like this:
+### The loop inside the agent
 
-1. `get_task`: the agent reads the task sentence from the robot server. Its own prompt is only "Do the task."
-2. `get_image`, `look_for`, `check_scene`: it looks at the scene before anything moves.
-3. `wam_act`: it starts the policy with the sentence, word for word. The arm moves while the agent goes on.
-4. `watch`: it looks again every few seconds. The robot server adds alerts such as MISSED or DROPPED.
-5. `stop_wam`: it stops the policy when something went wrong, or when the goal seems reached.
-6. The `recover` skill, then a program such as `cap_set_aside` or `cap_pick_and_place`: it repairs.
-7. `check_scene`: it verifies, and hands back to the policy or ends.
+Box 1 from the inside. Every tool call the agent makes belongs to one of four stages:
+
+```
+                                   ┌────────────────────────────────┐
+                                   │ OBSERVE                        │
+          ┌───────────────────────►│ get_task, get_image, look_for, ├────────────────────────┐
+          │                        │ check_scene: what stands where │                        │
+          │ not done: round again  └────────────────────────────────┘                        │
+┌─────────┴──────────────────────┐                                    ┌──────────────────────▼─────────┐
+│ VERIFY                         │                                    │ REASON                         │
+│ watch: alerts while the arm    │             (1) AGENT              │ Qwen 3.8: what must be true at │
+│ moves; stop_wam, check_scene:  │       Claude Code + Qwen 3.8       │ the end, and which tool call   │
+│ does the goal hold?            │                                    │ comes next?                    │
+└─────────▲──────────────────────┘                                    └──────────────────────┬─────────┘
+          │                        ┌────────────────────────────────┐                        │
+          │                        │ ACT                            │                        │
+          └────────────────────────┤ wam_act: the policy moves, or  │◄───────────────────────┘
+                                   │ a program: cap_set_aside, ...  │
+                                   └────────────────────────────────┘
+```
+
+- The four stages are not written in code. Claude Code repeats one thing: it sends the conversation to Qwen, runs
+  the tool call that comes back, and adds the tool's answer to the conversation. The order of the stages is asked
+  of the model, in the "Loop" section of [agent/AGENTS.md](agent/AGENTS.md).
+- What Verify sees is what the next round starts from. The run ends when Verify finds that the goal holds.
+
+One run goes round like this:
+
+1. **Observe.** `get_task`: the agent reads the task sentence from the robot server; its own prompt is only
+   "Do the task." Then `get_image`, `look_for`, `check_scene`: it looks at the scene before anything moves.
+2. **Reason.** It works out what must be true at the end, in terms of what `check_scene` reports.
+3. **Act.** `wam_act`: it starts the policy with the sentence, word for word. The arm moves while the agent goes on.
+4. **Verify.** `watch`: it looks again every few seconds, and the robot server adds alerts such as MISSED or
+   DROPPED. `stop_wam`: it stops the policy when something went wrong or the goal seems reached, and compares
+   `check_scene` with the goal.
+5. **Round again, if the goal does not hold.** Reason: the `recover` skill says which repair fits. Act: a program
+   such as `cap_set_aside` or `cap_pick_and_place`, and `wam_act` again where the policy can carry on. Verify:
+   `check_scene`.
 
 ## What came out
 
